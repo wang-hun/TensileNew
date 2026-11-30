@@ -81,8 +81,6 @@ public sealed class RingPhysicalCalibration
         JsonElement root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schema", out JsonElement schema) || schema.ValueKind != JsonValueKind.String || schema.GetString() != SchemaName)
             throw new InvalidDataException("schema 必须为 dice-calibration。");
-        if (!root.TryGetProperty("schemaVersion", out JsonElement schemaVersion) || schemaVersion.ValueKind != JsonValueKind.Number || !schemaVersion.TryGetInt32(out int version) || version != 2)
-            throw new InvalidDataException("仅支持 schemaVersion 2 的标定文件。");
 
         double m = ReadPositiveNumber(root, "m");
         double d10 = ReadPositiveNumber(root, "M10");
