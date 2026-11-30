@@ -152,6 +152,7 @@ public partial class MainWindow : Window
     public static PLCVariable ShutdownRatioVariable => FindVariable("停机比例设定");
     public static PLCVariable SpeedVariable => FindVariable("速度设定");
     public static PLCVariable TensileDistanceLimitVariable => FindVariable("拉伸位移上限");
+    public static PLCVariable TensileForceLimitVariable => FindVariable("拉伸力上限");
 
     public static PLCVariable StartPressCoil => FindVariable("压边线圈");
     public static PLCVariable ReleasePressCoil => FindVariable("压边释放线圈");
@@ -1596,6 +1597,7 @@ public partial class MainWindow : Window
         PlaybackSpeedTextBlock.Text = "-";
         PlaybackShutdownTextBlock.Text = "-";
         PlaybackDistanceLimitTextBlock.Text = "-";
+        PlaybackTensileForceLimitTextBlock.Text = "-";
     }
 
     private void RenderPlayback(TrialDataStore.TrialPlaybackData data)
@@ -1614,6 +1616,7 @@ public partial class MainWindow : Window
         PlaybackSpeedTextBlock.Text = recipe == null ? "-" : $"{recipe.Speed:F3} mm/s";
         PlaybackShutdownTextBlock.Text = recipe == null ? "-" : $"{recipe.ShutdownDelay} s / {recipe.ShutdownRatio:F3}";
         PlaybackDistanceLimitTextBlock.Text = recipe == null ? "-" : $"{recipe.TensileDistanceLimit:F3} mm";
+        PlaybackTensileForceLimitTextBlock.Text = recipe == null ? "-" : $"{recipe.TensileForceLimit:F3} KN";
     }
 
     private void RenderPlaybackPlot(TrialDataStore.TrialPlaybackData data)

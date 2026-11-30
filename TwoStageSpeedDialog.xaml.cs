@@ -7,8 +7,8 @@ namespace TensileNeW;
 
 public partial class TwoStageSpeedDialog : Window
 {
-    private readonly TextBox[] _first = new TextBox[6];
-    private readonly TextBox[] _second = new TextBox[6];
+    private readonly TextBox[] _first = new TextBox[7];
+    private readonly TextBox[] _second = new TextBox[7];
     public RecipeModel? Result { get; private set; }
     public TwoStageSpeedDialog(RecipeModel source)
     {
@@ -25,14 +25,14 @@ public partial class TwoStageSpeedDialog : Window
     }
     private static void BuildInputs(Grid grid, TextBox[] boxes, RecipeStageParameters values)
     {
-        string[] labels = ["冲程压边力", "闭环压边力", "停机延时", "停机比例", "速度", "拉伸位移上限"];
+        string[] labels = ["冲程压边力", "闭环压边力", "停机延时", "停机比例", "速度", "拉伸位移上限", "拉伸力上限"];
         for (int i = 0; i < labels.Length; i++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(42) });
             var panel = new StackPanel { Orientation = Orientation.Horizontal };
             panel.Children.Add(new TextBlock { Text = labels[i], Width = 110, VerticalAlignment = VerticalAlignment.Center });
             boxes[i] = new TextBox { Height = 30, Width = 120, VerticalContentAlignment = VerticalAlignment.Center };
-            boxes[i].Text = i switch { 0 => values.StrokeStampingForce.ToString(CultureInfo.InvariantCulture), 1 => values.ClosedLoopStampingForce.ToString(CultureInfo.InvariantCulture), 2 => values.ShutdownDelay.ToString(CultureInfo.InvariantCulture), 3 => values.ShutdownRatio.ToString(CultureInfo.InvariantCulture), 4 => values.Speed.ToString(CultureInfo.InvariantCulture), _ => values.TensileDistanceLimit.ToString(CultureInfo.InvariantCulture) };
+            boxes[i].Text = i switch { 0 => values.StrokeStampingForce.ToString(CultureInfo.InvariantCulture), 1 => values.ClosedLoopStampingForce.ToString(CultureInfo.InvariantCulture), 2 => values.ShutdownDelay.ToString(CultureInfo.InvariantCulture), 3 => values.ShutdownRatio.ToString(CultureInfo.InvariantCulture), 4 => values.Speed.ToString(CultureInfo.InvariantCulture), 5 => values.TensileDistanceLimit.ToString(CultureInfo.InvariantCulture), _ => values.TensileForceLimit.ToString(CultureInfo.InvariantCulture) };
             panel.Children.Add(boxes[i]); Grid.SetRow(panel, i); grid.Children.Add(panel);
         }
     }
@@ -44,13 +44,15 @@ public partial class TwoStageSpeedDialog : Window
             !ushort.TryParse(boxes[2].Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out ushort shutdownDelay) ||
             !float.TryParse(boxes[3].Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float shutdownRatio) ||
             !float.TryParse(boxes[4].Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float speed) ||
-            !float.TryParse(boxes[5].Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float tensileDistanceLimit)) return false;
+            !float.TryParse(boxes[5].Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float tensileDistanceLimit) ||
+            !float.TryParse(boxes[6].Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float tensileForceLimit)) return false;
         values.StrokeStampingForce = strokeStampingForce;
         values.ClosedLoopStampingForce = closedLoopStampingForce;
         values.ShutdownDelay = shutdownDelay;
         values.ShutdownRatio = shutdownRatio;
         values.Speed = speed;
         values.TensileDistanceLimit = tensileDistanceLimit;
+        values.TensileForceLimit = tensileForceLimit;
         return true;
     }
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -74,7 +76,8 @@ public partial class TwoStageSpeedDialog : Window
             ShutdownDelay = first.ShutdownDelay,
             ShutdownRatio = first.ShutdownRatio,
             Speed = first.Speed,
-            TensileDistanceLimit = first.TensileDistanceLimit
+            TensileDistanceLimit = first.TensileDistanceLimit,
+            TensileForceLimit = first.TensileForceLimit
         };
         DialogResult = true;
     }

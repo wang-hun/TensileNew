@@ -647,9 +647,10 @@
                 <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource LargeMetricUnitStyle}" Text="KN" />
               </Grid>
               <!-- 试验参数 sub-panel -->
-              <Grid Height="204" Margin="0,8,0,0">
+              <Grid Height="234" Margin="0,8,0,0">
                 <Grid.RowDefinitions>
                   <RowDefinition Height="24" />
+                  <RowDefinition Height="30" />
                   <RowDefinition Height="30" />
                   <RowDefinition Height="30" />
                   <RowDefinition Height="30" />
@@ -755,6 +756,14 @@
                   <TextBlock Style="{StaticResource MetricValueStyle}" Text="{Binding Path=CurrentValue, Source={x:Static local:MainWindow.TensileDistanceLimitVariable}}" />
                   <TextBlock Grid.Column="1" Style="{StaticResource MetricUnitStyle}" Text="mm" />
                 </Grid>
+                </Border>
+                <TextBlock Grid.Row="7" Grid.Column="0" Style="{StaticResource CompactMetricNameStyle}" Text="拉伸力上限设定" />
+                <Border Grid.Row="7" Grid.Column="1" Style="{StaticResource MetricValueCellStyle}">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource MetricValueStyle}" Text="{Binding Path=CurrentValue, Source={x:Static local:MainWindow.TensileForceLimitVariable}}" />
+                    <TextBlock Grid.Column="1" Style="{StaticResource MetricUnitStyle}" Text="KN" />
+                  </Grid>
                 </Border>
               </Grid>
               <Grid Height="190" Margin="0,8,0,0">
@@ -1168,7 +1177,7 @@
           <Grid.RowDefinitions>
             <RowDefinition Height="42" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="164" />
+            <RowDefinition Height="194" />
             <RowDefinition Height="68" />
           </Grid.RowDefinitions>
           <Border Background="{DynamicResource AppSurfaceBackgroundBrush}">
@@ -1182,6 +1191,7 @@
             <Grid Width="880" HorizontalAlignment="Center" Margin="16,8">
               <Grid.RowDefinitions>
                 <RowDefinition Height="28" />
+                <RowDefinition Height="30" />
                 <RowDefinition Height="30" />
                 <RowDefinition Height="30" />
                 <RowDefinition Height="30" />
@@ -1210,6 +1220,8 @@
               <TextBlock x:Name="PlaybackShutdownTextBlock" Grid.Row="4" Grid.Column="1" Style="{StaticResource MetricValueStyle}" TextAlignment="Left" />
               <TextBlock Grid.Row="4" Grid.Column="2" Text="拉伸位移上限" Style="{StaticResource CompactMetricNameStyle}" />
               <TextBlock x:Name="PlaybackDistanceLimitTextBlock" Grid.Row="4" Grid.Column="3" Style="{StaticResource MetricValueStyle}" TextAlignment="Left" />
+              <TextBlock Grid.Row="5" Grid.Column="2" Text="拉伸力上限" Style="{StaticResource CompactMetricNameStyle}" />
+              <TextBlock x:Name="PlaybackTensileForceLimitTextBlock" Grid.Row="5" Grid.Column="3" Style="{StaticResource MetricValueStyle}" TextAlignment="Left" />
             </Grid>
           </Border>
           <Grid Grid.Row="3" Width="544" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,2,0,0">
@@ -1506,8 +1518,10 @@
                 <TextBlock Text="试验参数" Style="{StaticResource SectionTitleTextStyle}" />
               </Border>
               <Viewbox Grid.Row="1" Stretch="Fill" StretchDirection="DownOnly">
-              <Grid Width="1000" Height="220" Background="{DynamicResource AppSidebarBackgroundBrush}" TextElement.Foreground="{DynamicResource AppSidebarLabelForegroundBrush}">
+              <Grid Width="1000" Height="254" Background="{DynamicResource AppSidebarBackgroundBrush}" TextElement.Foreground="{DynamicResource AppSidebarLabelForegroundBrush}">
                 <Grid.RowDefinitions>
+                  <RowDefinition Height="34" />
+                  <RowDefinition Height="8" />
                   <RowDefinition Height="34" />
                   <RowDefinition Height="8" />
                   <RowDefinition Height="34" />
@@ -1541,7 +1555,10 @@
                 <TextBlock Grid.Row="4" Grid.Column="3" Text="拉伸位移上限" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0" />
                 <TextBox Grid.Row="4" Grid.Column="4" Text="{Binding DisplayedRecipe.TensileDistanceLimit, UpdateSourceTrigger=Explicit}" IsReadOnly="{Binding IsSelectedRecipeReadOnly}" FontSize="16" Height="30" VerticalContentAlignment="Center" Margin="0,1" Background="{DynamicResource AppSurfaceBackgroundBrush}" TextChanged="DecimalBox_TextChanged" LostFocus="DecimalBox_LostFocus" />
                 <TextBlock Grid.Row="4" Grid.Column="5" Text="mm" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="8,0,0,0" />
-                <StackPanel Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="6" Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,4">
+                <TextBlock Grid.Row="6" Grid.Column="3" Text="拉伸力上限" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0" />
+                <TextBox Grid.Row="6" Grid.Column="4" Text="{Binding DisplayedRecipe.TensileForceLimit, UpdateSourceTrigger=Explicit}" IsReadOnly="{Binding IsSelectedRecipeReadOnly}" FontSize="16" Height="30" VerticalContentAlignment="Center" Margin="0,1" Background="{DynamicResource AppSurfaceBackgroundBrush}" TextChanged="DecimalBox_TextChanged" LostFocus="DecimalBox_LostFocus" />
+                <TextBlock Grid.Row="6" Grid.Column="5" Text="KN" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="8,0,0,0" />
+                <StackPanel Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="6" Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,4">
                   <TextBlock Text="默认配置 不允许修改及删除。" FontSize="14" Foreground="#0F5FA8" Margin="0,0,0,6" HorizontalAlignment="Center" TextAlignment="Center">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">
@@ -1561,7 +1578,7 @@
                     </StackPanel>
                   </Button>
                 </StackPanel>
-                <Canvas Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="6" Width="1000" Height="100">
+                <Canvas Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="6" Width="1000" Height="100">
                   <Button x:Name="TwoStageSpeedButton" Canvas.Left="630" Canvas.Top="38" Style="{StaticResource ButtonPrimary}" FontSize="16" Height="48" Width="220" IsHitTestVisible="True" Visibility="Collapsed" Click="TwoStageSpeed_Click" IsEnabled="{Binding IsSelectedRecipeEditable}">
                     <TextBlock Text="二段速配置" VerticalAlignment="Center" />
                   </Button>

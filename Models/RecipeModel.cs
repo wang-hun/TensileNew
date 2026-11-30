@@ -17,6 +17,7 @@ namespace TensileNeW.Models
         public float ShutdownRatio { get; set; }
         public float Speed { get; set; }
         public float TensileDistanceLimit { get; set; }
+        public float TensileForceLimit { get; set; }
 
         public static RecipeStageParameters FromRecipe(RecipeModel recipe) => new()
         {
@@ -25,7 +26,8 @@ namespace TensileNeW.Models
             ShutdownDelay = recipe.ShutdownDelay,
             ShutdownRatio = recipe.ShutdownRatio,
             Speed = recipe.Speed,
-            TensileDistanceLimit = recipe.TensileDistanceLimit
+            TensileDistanceLimit = recipe.TensileDistanceLimit,
+            TensileForceLimit = recipe.TensileForceLimit
         };
 
         public RecipeStageParameters Clone() => new()
@@ -35,7 +37,8 @@ namespace TensileNeW.Models
             ShutdownDelay = ShutdownDelay,
             ShutdownRatio = ShutdownRatio,
             Speed = Speed,
-            TensileDistanceLimit = TensileDistanceLimit
+            TensileDistanceLimit = TensileDistanceLimit,
+            TensileForceLimit = TensileForceLimit
         };
     }
 
@@ -50,6 +53,7 @@ namespace TensileNeW.Models
         public const float DefaultShutdownRatio = 0.8f;
         public const float DefaultSpeed = 1f;
         public const float DefaultTensileDistanceLimit = 100f;
+        public const float DefaultTensileForceLimit = 0f;
 
         public static RecipeModel CreateDefault(string recipeName)
         {
@@ -61,7 +65,8 @@ namespace TensileNeW.Models
                 ShutdownDelay = DefaultShutdownDelay,
                 ShutdownRatio = DefaultShutdownRatio,
                 Speed = DefaultSpeed,
-                TensileDistanceLimit = DefaultTensileDistanceLimit
+                TensileDistanceLimit = DefaultTensileDistanceLimit,
+                TensileForceLimit = DefaultTensileForceLimit
             };
         }
 
@@ -83,6 +88,7 @@ namespace TensileNeW.Models
                 ShutdownRatio = shutdownRatio,
                 Speed = speed,
                 TensileDistanceLimit = tensileDistanceLimit,
+                TensileForceLimit = DefaultTensileForceLimit,
                 IsBuiltInRecipe = true
             };
         }
@@ -98,6 +104,7 @@ namespace TensileNeW.Models
                 ShutdownRatio = ShutdownRatio,
                 Speed = Speed,
                 TensileDistanceLimit = TensileDistanceLimit,
+                TensileForceLimit = TensileForceLimit,
                 IsTwoStageSpeed = IsTwoStageSpeed,
                 FirstStageParameters = FirstStageParameters?.Clone(),
                 SecondStageParameters = SecondStageParameters?.Clone()
@@ -184,6 +191,13 @@ namespace TensileNeW.Models
         {
             get => _TensileDistanceLimit;
             set => SetProperty(ref _TensileDistanceLimit, value);
+        }
+
+        private float _TensileForceLimit = DefaultTensileForceLimit;
+        public float TensileForceLimit
+        {
+            get => _TensileForceLimit;
+            set => SetProperty(ref _TensileForceLimit, value);
         }
 
 

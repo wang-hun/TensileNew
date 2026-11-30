@@ -216,6 +216,7 @@ public sealed class MainViewModel : ObservableObject
             _activeStageRecipe.ShutdownRatio = parameters.ShutdownRatio;
             _activeStageRecipe.Speed = parameters.Speed;
             _activeStageRecipe.TensileDistanceLimit = parameters.TensileDistanceLimit;
+            _activeStageRecipe.TensileForceLimit = parameters.TensileForceLimit;
         }
 
         OnPropertyChanged(nameof(DisplayedRecipe));
@@ -385,6 +386,7 @@ public sealed class MainViewModel : ObservableObject
             writeRecipe.ShutdownRatio = stageParameters.ShutdownRatio;
             writeRecipe.Speed = stageParameters.Speed;
             writeRecipe.TensileDistanceLimit = stageParameters.TensileDistanceLimit;
+            writeRecipe.TensileForceLimit = stageParameters.TensileForceLimit;
             recipe = writeRecipe;
         }
 
@@ -404,6 +406,7 @@ public sealed class MainViewModel : ObservableObject
                     DataAqc.plc.WriteFloat(Address("闭环压边力设定"), recipe.ClosedLoopStampingForce);
                     DataAqc.plc.WriteFloat(Address("速度设定"), recipe.Speed);
                     DataAqc.plc.WriteFloat(Address("拉伸位移上限"), recipe.TensileDistanceLimit);
+                    DataAqc.plc.WriteFloat(Address("拉伸力上限"), recipe.TensileForceLimit);
                     DataAqc.plc.WriteFloat(Address("停机比例设定"), recipe.ShutdownRatio);
                     DataAqc.plc.WriteUShort(Address("停机延时设定"), recipe.ShutdownDelay);
                     return VerifyRecipeWritten(writeRecipe);
@@ -491,6 +494,7 @@ public sealed class MainViewModel : ObservableObject
         target.ShutdownRatio = source.ShutdownRatio;
         target.Speed = source.Speed;
         target.TensileDistanceLimit = source.TensileDistanceLimit;
+        target.TensileForceLimit = source.TensileForceLimit;
         target.IsTwoStageSpeed = source.IsTwoStageSpeed;
         target.FirstStageParameters = source.FirstStageParameters?.Clone();
         target.SecondStageParameters = source.SecondStageParameters?.Clone();
@@ -649,6 +653,7 @@ public sealed class MainViewModel : ObservableObject
             && NearlyEqual(DataAqc.plc.ReadFloat(Address("闭环压边力设定")), recipe.ClosedLoopStampingForce, tolerance)
             && NearlyEqual(DataAqc.plc.ReadFloat(Address("速度设定")), recipe.Speed, tolerance)
             && NearlyEqual(DataAqc.plc.ReadFloat(Address("拉伸位移上限")), recipe.TensileDistanceLimit, tolerance)
+            && NearlyEqual(DataAqc.plc.ReadFloat(Address("拉伸力上限")), recipe.TensileForceLimit, tolerance)
             && NearlyEqual(DataAqc.plc.ReadFloat(Address("停机比例设定")), recipe.ShutdownRatio, tolerance)
             && DataAqc.plc.ReadUShort(Address("停机延时设定")) == recipe.ShutdownDelay;
     }
