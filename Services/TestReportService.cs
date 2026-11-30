@@ -28,6 +28,7 @@ public static class TestReportService
         DateTime generatedAt,
         string maxForce,
         string validDistance,
+        string materialFailureDisplacement,
         RecipeModel? recipe,
         string annotationName,
         string annotationContent)
@@ -49,6 +50,7 @@ public static class TestReportService
         AddParagraph(document, "试验结果", 14, bold: true, indentationLeft: ReportBodyIndentTwips);
         AddParagraph(document, $"最大拉伸力：{WithUnit(maxForce, "KN")}", 12, indentationLeft: ReportBodyIndentTwips);
         AddParagraph(document, $"有效拉伸位移：{WithUnit(validDistance, "mm")}", 12, indentationLeft: ReportBodyIndentTwips);
+        AddParagraph(document, $"材料失效位移：{WithUnit(materialFailureDisplacement, "mm")}", 12, indentationLeft: ReportBodyIndentTwips);
 
         AddParameterSection(document, recipe);
         AddAnnotationSection(document, annotationName, annotationContent);

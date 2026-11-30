@@ -1933,6 +1933,7 @@ public partial class MainWindow : Window
             tempImagePath = CapturePlaybackPlotImageToTempFile();
             double maxForce = data.Points.Max(point => point.RealForce);
             double maxDistance = data.Points.Max(point => point.RealDistance);
+            string materialFailureDisplacement = GetMaterialFailureDisplacementText(data.Points);
 
             await Task.Run(() =>
             {
@@ -1944,6 +1945,7 @@ public partial class MainWindow : Window
                     data.Summary.StartedAtUtc.ToLocalTime(),
                     maxForce.ToString("F3", CultureInfo.InvariantCulture),
                     maxDistance.ToString("F3", CultureInfo.InvariantCulture),
+                    materialFailureDisplacement,
                     data.Recipe,
                     _viewModel.Setting.AnnotationName?.Trim() ?? string.Empty,
                     _viewModel.Setting.AnnotationContent?.Trim() ?? string.Empty);
@@ -2091,6 +2093,7 @@ public partial class MainWindow : Window
             string reportPath = Path.Combine(folderPath, $"{baseFileName}.docx");
             string maxForce = GetMaxForceText(dataSnapshot);
             string validDistance = GetMaxDistanceText(dataSnapshot);
+            string materialFailureDisplacement = GetMaterialFailureDisplacementText(dataSnapshot);
             double algorithmDisplacementStep = DisplacementResamplingService.GetDisplacementStep(
                 ResolveAlgorithmSpeed(recipe));
 
@@ -2126,6 +2129,7 @@ public partial class MainWindow : Window
                         generatedAt,
                         maxForce,
                         validDistance,
+                        materialFailureDisplacement,
                         recipe,
                         annotationName,
                         annotationContent);
@@ -2354,6 +2358,7 @@ public partial class MainWindow : Window
                 DateTime.Now,
                 GetMaxForceText(dataSnapshot),
                 GetMaxDistanceText(dataSnapshot),
+                GetMaterialFailureDisplacementText(dataSnapshot),
                 _viewModel.SelectedRecipe,
                 _viewModel.Setting.AnnotationName?.Trim() ?? string.Empty,
                 _viewModel.Setting.AnnotationContent?.Trim() ?? string.Empty);
@@ -2379,6 +2384,13 @@ public partial class MainWindow : Window
         return points.Count == 0
             ? "0.000"
             : points.Max(point => point.RealDistance).ToString("F3", CultureInfo.InvariantCulture);
+    }
+
+    private static string GetMaterialFailureDisplacementText(IReadOnlyList<Loadmodel> points)
+    {
+        return points.Count == 0
+            ? "0.000"
+            : points.MaxBy(point => point.RealForce)!.RealDistance.ToString("F3", CultureInfo.InvariantCulture);
     }
 
     private string CaptureReportImageToTempFile()
@@ -2413,6 +2425,7 @@ public partial class MainWindow : Window
         DateTime generatedAt,
         string maxForce,
         string validDistance,
+        string materialFailureDisplacement,
         RecipeModel? recipe,
         string annotationName,
         string annotationContent)
@@ -2425,6 +2438,7 @@ public partial class MainWindow : Window
             generatedAt,
             maxForce,
             validDistance,
+            materialFailureDisplacement,
             recipe,
             annotationName,
             annotationContent);
