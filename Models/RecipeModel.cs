@@ -53,7 +53,7 @@ namespace TensileNeW.Models
         public const float DefaultShutdownRatio = 0.8f;
         public const float DefaultSpeed = 1f;
         public const float DefaultTensileDistanceLimit = 100f;
-        public const float DefaultTensileForceLimit = 0f;
+        public const float DefaultTensileForceLimit = 200f;
 
         public static RecipeModel CreateDefault(string recipeName)
         {
@@ -88,7 +88,7 @@ namespace TensileNeW.Models
                 ShutdownRatio = shutdownRatio,
                 Speed = speed,
                 TensileDistanceLimit = tensileDistanceLimit,
-                TensileForceLimit = DefaultTensileForceLimit,
+                TensileForceLimit = string.Equals(recipeName, "FLC", StringComparison.Ordinal) ? 600f : DefaultTensileForceLimit,
                 IsBuiltInRecipe = true
             };
         }

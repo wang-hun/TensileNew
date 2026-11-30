@@ -7,7 +7,7 @@
     "ShutdownRatio": 0.8,
     "Speed": 1.0,
     "TensileDistanceLimit": 100.0,
-    "TensileForceLimit": 0.0
+    "TensileForceLimit": 600.0
   },
   {
     "RecipeName": "深拉试验",
@@ -17,7 +17,7 @@
     "ShutdownRatio": 0.0,
     "Speed": 1.0,
     "TensileDistanceLimit": 100.0,
-    "TensileForceLimit": 0.0
+    "TensileForceLimit": 200.0
   },
   {
     "RecipeName": "铝合金冲杯",
@@ -27,7 +27,7 @@
     "ShutdownRatio": 0.95,
     "Speed": 1.0,
     "TensileDistanceLimit": 100.0,
-    "TensileForceLimit": 0.0
+    "TensileForceLimit": 200.0
   },
   {
     "RecipeName": "杯凸",
@@ -37,6 +37,6 @@
     "ShutdownRatio": 0.8,
     "Speed": 1.0,
     "TensileDistanceLimit": 100.0,
-    "TensileForceLimit": 0.0
+    "TensileForceLimit": 200.0
   }
 ]

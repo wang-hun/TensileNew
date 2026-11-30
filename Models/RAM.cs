@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using NLog;
 using System;
 using System.Collections.Generic;
@@ -83,7 +84,13 @@ namespace TensileNeW.Models
             //读取json文件 如果不存在则创建  创建1个新的1条默认配方的json
             if (File.Exists(SettingFileName))
             {
-                SettingModel = JsonConvert.DeserializeObject<SettingModel>(File.ReadAllText(SettingFileName)) ?? CreateDefaultSetting();
+                string settingJson = File.ReadAllText(SettingFileName);
+                string upgradedSettingJson = UpgradeMissingRecipeTensileForceLimits(settingJson, false);
+                if (!string.Equals(settingJson, upgradedSettingJson, StringComparison.Ordinal))
+                {
+                    File.WriteAllText(SettingFileName, upgradedSettingJson);
+                }
+                SettingModel = JsonConvert.DeserializeObject<SettingModel>(upgradedSettingJson) ?? CreateDefaultSetting();
 
             }
             else
@@ -103,6 +110,57 @@ namespace TensileNeW.Models
 
         }
 
+        private static string UpgradeMissingRecipeTensileForceLimits(string json, bool isBuiltInRecipeFile)
+        {
+            JToken root = JToken.Parse(json);
+            bool upgraded = false;
+            foreach (JObject recipe in EnumerateRecipeObjects(root))
+            {
+                JToken? limit = recipe[nameof(RecipeModel.TensileForceLimit)];
+                bool isUnset = limit == null || limit.Type == JTokenType.Null ||
+                    ((limit.Type == JTokenType.Float || limit.Type == JTokenType.Integer) && limit.Value<float>() <= 0f);
+                if (!isUnset)
+                {
+                    continue;
+                }
+
+                string? recipeName = (string?)recipe[nameof(RecipeModel.RecipeName)];
+                recipe[nameof(RecipeModel.TensileForceLimit)] = isBuiltInRecipeFile && string.Equals(recipeName, "FLC", StringComparison.Ordinal)
+                    ? 600f
+                    : RecipeModel.DefaultTensileForceLimit;
+                upgraded = true;
+            }
+
+            return upgraded ? root.ToString(Formatting.Indented) : json;
+        }
+        private static IEnumerable<JObject> EnumerateRecipeObjects(JToken token)
+        {
+            if (token is JObject recipe)
+            {
+                if (recipe.Property(nameof(RecipeModel.RecipeName)) != null)
+                {
+                    yield return recipe;
+                }
+
+                foreach (JProperty property in recipe.Properties())
+                {
+                    foreach (JObject nestedRecipe in EnumerateRecipeObjects(property.Value))
+                    {
+                        yield return nestedRecipe;
+                    }
+                }
+            }
+            else if (token is JArray array)
+            {
+                foreach (JToken child in array.Children())
+                {
+                    foreach (JObject nestedRecipe in EnumerateRecipeObjects(child))
+                    {
+                        yield return nestedRecipe;
+                    }
+                }
+            }
+        }
         private static SettingModel CreateDefaultSetting()
         {
             var recipe = BuiltInRecipes.FirstOrDefault()?.CloneForUser() ?? RecipeModel.CreateDefault("test1");
@@ -226,7 +284,20 @@ namespace TensileNeW.Models
             {
                 if (File.Exists(DefaultRecipeFileName))
                 {
-                    var recipes = JsonConvert.DeserializeObject<List<RecipeModel>>(File.ReadAllText(DefaultRecipeFileName));
+                    string defaultRecipeJson = File.ReadAllText(DefaultRecipeFileName);
+                    string upgradedDefaultRecipeJson = UpgradeMissingRecipeTensileForceLimits(defaultRecipeJson, true);
+                    var recipes = JsonConvert.DeserializeObject<List<RecipeModel>>(upgradedDefaultRecipeJson);
+                    if (!string.Equals(defaultRecipeJson, upgradedDefaultRecipeJson, StringComparison.Ordinal))
+                    {
+                        try
+                        {
+                            File.WriteAllText(DefaultRecipeFileName, upgradedDefaultRecipeJson);
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.Warn(ex, "默认配方文件升级写回失败。");
+                        }
+                    }
                     if (recipes is { Count: > 0 })
                     {
                         foreach (var recipe in recipes)
