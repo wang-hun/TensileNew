@@ -65,6 +65,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -76,7 +77,8 @@
                     <TextBlock x:Name="ShutdownRatioPreviewText" Grid.Row="1" Grid.Column="1" FontSize="14" Margin="0,0,0,8" />
                     <TextBlock x:Name="SpeedPreviewText" Grid.Row="2" Grid.Column="0" FontSize="14" Margin="0,0,14,8" />
                     <TextBlock x:Name="DistanceLimitPreviewText" Grid.Row="2" Grid.Column="1" FontSize="14" Margin="0,0,0,8" />
-                    <TextBlock x:Name="TemplateNamePreviewText" Grid.Row="3" Grid.ColumnSpan="2" FontSize="14" FontWeight="Bold" />
+                    <TextBlock x:Name="TensileForceLimitPreviewText" Grid.Row="3" Grid.Column="1" FontSize="14" Margin="0,0,0,8" />
+                    <TextBlock x:Name="TemplateNamePreviewText" Grid.Row="4" Grid.ColumnSpan="2" FontSize="14" FontWeight="Bold" />
                 </Grid>
             </Border>
 

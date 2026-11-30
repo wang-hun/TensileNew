@@ -406,7 +406,8 @@ public static class TrialDataStore
                     recipes.ShutdownDelay,
                     recipes.ShutdownRatio,
                     recipes.Speed,
-                    recipes.TensileDistanceLimit
+                    recipes.TensileDistanceLimit,
+                    recipes.TensileForceLimit
                 FROM TrialGroups AS groups
                 LEFT JOIN Recipes AS recipes ON recipes.Id = groups.RecipeId
                 WHERE groups.Id = @trialGroupId;
@@ -429,7 +430,8 @@ public static class TrialDataStore
                     ShutdownDelay = Convert.ToUInt16(reader.GetInt32(5), CultureInfo.InvariantCulture),
                     ShutdownRatio = reader.GetFloat(6),
                     Speed = reader.GetFloat(7),
-                    TensileDistanceLimit = reader.GetFloat(8)
+                    TensileDistanceLimit = reader.GetFloat(8),
+                    TensileForceLimit = reader.IsDBNull(9) ? RecipeModel.DefaultTensileForceLimit : reader.GetFloat(9)
                 };
 
             TrialPlaybackSummary summary = new(trialGroupId, reader.GetString(0), startedAtUtc);
@@ -561,6 +563,7 @@ public static class TrialDataStore
                 ShutdownRatio REAL NOT NULL,
                 Speed REAL NOT NULL,
                 TensileDistanceLimit REAL NOT NULL,
+                TensileForceLimit REAL NOT NULL DEFAULT 0,
                 IsBuiltInRecipe INTEGER NOT NULL,
                 IsDeleted INTEGER NOT NULL DEFAULT 0,
                 CreatedAtUtc TEXT NOT NULL,
@@ -597,6 +600,26 @@ public static class TrialDataStore
             ON TrialPoints (TrialGroupId, Id);
             """;
         command.ExecuteNonQuery();
+        if (!HasColumn(connection, "Recipes", "TensileForceLimit"))
+        {
+            command.CommandText = "ALTER TABLE Recipes ADD COLUMN TensileForceLimit REAL NOT NULL DEFAULT 0;";
+            command.ExecuteNonQuery();
+        }
+    }
+
+    private static bool HasColumn(SqliteConnection connection, string tableName, string columnName)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA table_info({tableName});";
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), columnName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static long EnsureActiveRecipe(SqliteConnection connection, WriterState state, RecipeSnapshot recipe)
@@ -625,6 +648,7 @@ public static class TrialDataStore
                 ShutdownRatio,
                 Speed,
                 TensileDistanceLimit,
+                TensileForceLimit,
                 IsBuiltInRecipe,
                 IsDeleted,
                 CreatedAtUtc
@@ -637,6 +661,7 @@ public static class TrialDataStore
                 @shutdownRatio,
                 @speed,
                 @tensileDistanceLimit,
+                @tensileForceLimit,
                 @isBuiltInRecipe,
                 0,
                 @createdAtUtc
@@ -652,6 +677,7 @@ public static class TrialDataStore
         command.Parameters.AddWithValue("@shutdownRatio", recipe.ShutdownRatio);
         command.Parameters.AddWithValue("@speed", recipe.Speed);
         command.Parameters.AddWithValue("@tensileDistanceLimit", recipe.TensileDistanceLimit);
+        command.Parameters.AddWithValue("@tensileForceLimit", recipe.TensileForceLimit);
         command.Parameters.AddWithValue("@isBuiltInRecipe", recipe.IsBuiltInRecipe ? 1 : 0);
         command.Parameters.AddWithValue("@createdAtUtc", DateTime.UtcNow.ToString("O"));
         return (long)(command.ExecuteScalar() ?? 0L);
@@ -762,6 +788,7 @@ public static class TrialDataStore
         float ShutdownRatio,
         float Speed,
         float TensileDistanceLimit,
+        float TensileForceLimit,
         bool IsBuiltInRecipe)
     {
         public string Key => $"{(IsBuiltInRecipe ? "B" : "U")}|{RecipeName}";
@@ -776,6 +803,7 @@ public static class TrialDataStore
                 recipe.ShutdownRatio,
                 recipe.Speed,
                 recipe.TensileDistanceLimit,
+                recipe.TensileForceLimit,
                 isBuiltInRecipe);
         }
     }
