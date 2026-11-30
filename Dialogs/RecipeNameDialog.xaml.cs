@@ -80,6 +80,7 @@ public partial class RecipeNameDialog : UserControl
         ShutdownRatioPreviewText.Text = $"停机比例设定：{recipe.ShutdownRatio:0.###}";
         SpeedPreviewText.Text = $"速度设定：{recipe.Speed:0.###} mm/s";
         DistanceLimitPreviewText.Text = $"拉伸位移上限：{recipe.TensileDistanceLimit:0.###} mm";
+        TensileForceLimitPreviewText.Text = $"拉伸力上限：{recipe.TensileForceLimit:0.###} KN";
     }
 
     private void CloseDialog()
