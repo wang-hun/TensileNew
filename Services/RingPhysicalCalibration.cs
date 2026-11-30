@@ -83,14 +83,14 @@ public sealed class RingPhysicalCalibration
             throw new InvalidDataException("schema 必须为 dice-calibration。");
 
         double m = ReadPositiveNumber(root, "m");
-        double d10 = ReadPositiveNumber(root, "M10");
+        double d10 = ReadPositiveNumber(root, "D10");
         double alpha = ReadPositiveNumber(root, "alpha");
         double h = ReadPositiveNumber(root, "H");
         double? dt = ReadOptionalPositiveNumber(root, "Dt");
         double? focalLengthMillimeters = ReadOptionalPositiveNumber(root, "F");
         double? pixelSizeMicrometers = ReadOptionalPositiveNumber(root, "s");
         ValidateUnit(root, "mUnit", "pixel/mm");
-        ValidateUnit(root, "M10Unit", "mm");
+        ValidateUnit(root, "D10Unit", "mm");
         ValidateUnit(root, "alphaUnit", "deg");
         ValidateUnit(root, "HUnit", "mm");
         if (alpha >= 90d) throw new InvalidDataException("alpha 必须大于 0 且小于 90 度。");
