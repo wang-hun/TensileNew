@@ -51,7 +51,8 @@ public partial class VisionDefectWindow : Window
         try
         {
             image.BeginInit();
-            image.UriSource = new Uri(IOPath.GetFullPath(imagePath));
+            using FileStream imageStream = new(IOPath.GetFullPath(imagePath), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            image.StreamSource = imageStream;
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.CreateOptions = BitmapCreateOptions.PreservePixelFormat;
             image.EndInit();
