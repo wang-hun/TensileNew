@@ -12,8 +12,11 @@ public sealed class VisionDebugSettingsWindow : Window
     private readonly CheckBox _automatic = new() { Content = "二段速自动切换", Margin = new Thickness(0, 4, 0, 4) };
     private readonly CheckBox _timing = new() { Content = "记录视觉处理耗时", Margin = new Thickness(0, 4, 0, 4) };
     private readonly CheckBox _showCenter = new() { Content = "实时显示圆心（按拍照间隔覆盖固定 BMP 并发送 hole）", Margin = new Thickness(0, 4, 0, 4) };
+    private readonly CheckBox _showOuterCenter = new() { Content = "实时显示外圆环圆心（HTTP 检测）", Margin = new Thickness(0, 4, 0, 4) };
+    private readonly CheckBox _showCenterDelta = new() { Content = "显示圆心差值（外圆环圆心 − 孔圆心）", Margin = new Thickness(0, 4, 0, 4) };
     private readonly TextBox _host = new();
     private readonly TextBox _port = new();
+    private readonly TextBox _apiAddress = new();
     private readonly TextBox _directory = new();
     private readonly TextBox _fileName = new();
     private readonly TextBox _interval = new();
@@ -26,27 +29,34 @@ public sealed class VisionDebugSettingsWindow : Window
         _setting = setting;
         Title = "新视觉设置";
         Width = 540;
-        Height = 490;
+        Height = 560;
         MinWidth = 540;
-        MinHeight = 490;
+        MinHeight = 560;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "AppSidebarBackgroundBrush");
         StackPanel panel = new() { Margin = new Thickness(20) };
-        Content = panel;
+        Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = panel };
         _enabled.IsChecked = setting.VisionSoftwareEnabled;
         _automatic.IsChecked = setting.TwoStageAutomaticSwitch;
         _timing.IsChecked = setting.VisionTimingEnabled;
         _showCenter.IsChecked = setting.VisionCenterDebugEnabled;
+        _showOuterCenter.IsChecked = setting.VisionOuterCenterDebugEnabled;
+        _showCenterDelta.IsChecked = setting.VisionCenterDeltaDebugEnabled;
         _enabled.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         _automatic.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         _timing.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         _showCenter.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
+        _showOuterCenter.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
+        _showCenterDelta.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         panel.Children.Add(_enabled);
         panel.Children.Add(_automatic);
         panel.Children.Add(_timing);
         panel.Children.Add(_showCenter);
+        panel.Children.Add(_showOuterCenter);
+        panel.Children.Add(_showCenterDelta);
         AddField(panel, "识别软件 IP", _host, setting.VisionSoftwareHost);
         AddField(panel, "端口", _port, setting.VisionSoftwarePort.ToString());
+        AddField(panel, "圆环检测 HTTP 地址", _apiAddress, string.IsNullOrWhiteSpace(setting.VisionDetectionApiBaseAddress) ? "http://127.0.0.1:5080" : setting.VisionDetectionApiBaseAddress);
         AddField(panel, "识别图片目录（相对程序目录或绝对路径）", _directory, setting.VisionSoftwareImageDirectory);
         AddField(panel, "识别图片文件名（BMP）", _fileName, setting.VisionSoftwareImageFileName);
         AddField(panel, "拍照间隔（毫秒）", _interval, setting.VisionSoftwareCaptureIntervalMs.ToString());
@@ -75,20 +85,25 @@ public sealed class VisionDebugSettingsWindow : Window
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         string fileName = _fileName.Text.Trim();
+        string apiAddress = _apiAddress.Text.Trim().TrimEnd('/');
         if (!IPAddress.TryParse(_host.Text.Trim(), out _) || !int.TryParse(_port.Text, out int port) || port < 1 || port > 65535 ||
             !int.TryParse(_interval.Text, out int interval) || interval < 1 ||
             !int.TryParse(_timeout.Text, out int timeout) || timeout < 1 ||
+            !Uri.TryCreate(apiAddress, UriKind.Absolute, out Uri? apiUri) || (apiUri.Scheme != Uri.UriSchemeHttp && apiUri.Scheme != Uri.UriSchemeHttps) ||
             string.IsNullOrWhiteSpace(_directory.Text) || string.IsNullOrWhiteSpace(fileName) ||
             fileName != Path.GetFileName(fileName) || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             !fileName.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase))
         {
-            _error.Text = "请输入有效 IP、端口、BMP 文件名和大于零的间隔与超时。";
+            _error.Text = "请输入有效 IP、HTTP 地址、端口、BMP 文件名和大于零的间隔与超时。";
             return;
         }
         _setting.VisionSoftwareEnabled = _enabled.IsChecked == true;
         _setting.TwoStageAutomaticSwitch = _automatic.IsChecked == true;
         _setting.VisionTimingEnabled = _timing.IsChecked == true;
         _setting.VisionCenterDebugEnabled = _showCenter.IsChecked == true;
+        _setting.VisionOuterCenterDebugEnabled = _showOuterCenter.IsChecked == true;
+        _setting.VisionCenterDeltaDebugEnabled = _showCenterDelta.IsChecked == true;
+        _setting.VisionDetectionApiBaseAddress = apiUri!.GetLeftPart(UriPartial.Authority);
         _setting.VisionSoftwareHost = _host.Text.Trim();
         _setting.VisionSoftwarePort = port;
         _setting.VisionSoftwareImageDirectory = _directory.Text.Trim();

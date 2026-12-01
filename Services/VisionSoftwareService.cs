@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using NLog;
 using TensileNeW.Models;
@@ -9,11 +11,12 @@ using TensileNeW.Models;
 namespace TensileNeW.Services;
 
 public sealed record VisionDefectBox(double CenterX, double CenterY, double Left, double Top, double Right, double Bottom);
-public sealed record VisionHoleCenter(double X, double Y);
+public sealed record VisionHoleCenter(double X, double Y, int? ImageWidth = null, int? ImageHeight = null);
 
 public sealed class VisionSoftwareService : IAsyncDisposable
 {
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly HttpClient DetectionApiClient = new() { Timeout = TimeSpan.FromSeconds(5) };
     private static readonly Regex NumericFieldPattern = new(
         @"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -160,6 +163,45 @@ public sealed class VisionSoftwareService : IAsyncDisposable
         if (measurement?.CenterX is not double centerX || measurement.CenterY is not double centerY) return null;
         return new VisionHoleCenter(centerX, centerY);
     }
+
+    public async Task<VisionHoleCenter?> GetOuterRingCenterAsync(string imagePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
+        string baseAddress = string.IsNullOrWhiteSpace(_settings.VisionDetectionApiBaseAddress)
+            ? "http://127.0.0.1:5080"
+            : _settings.VisionDetectionApiBaseAddress.Trim().TrimEnd('/');
+        string absoluteImagePath = Path.GetFullPath(imagePath);
+        using HttpRequestMessage request = new(HttpMethod.Post, $"{baseAddress}/api/detect/path")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new { path = absoluteImagePath })
+        };
+        using HttpResponseMessage response = await DetectionApiClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        await using Stream content = await response.Content.ReadAsStreamAsync();
+        using JsonDocument document = await JsonDocument.ParseAsync(content);
+        JsonElement root = document.RootElement;
+        if (!root.TryGetProperty("ok", out JsonElement ok) || ok.ValueKind != JsonValueKind.True ||
+            !root.TryGetProperty("circle", out JsonElement circle) || circle.ValueKind != JsonValueKind.Object ||
+            !TryGetFiniteNumber(circle, "cx", out double centerX) ||
+            !TryGetFiniteNumber(circle, "cy", out double centerY))
+        {
+            return null;
+        }
+
+        int? width = TryGetPositiveInt(root, "width");
+        int? height = TryGetPositiveInt(root, "height");
+        return new VisionHoleCenter(centerX, centerY, width, height);
+    }
+
+    private static bool TryGetFiniteNumber(JsonElement element, string propertyName, out double value)
+    {
+        value = 0d;
+        return element.TryGetProperty(propertyName, out JsonElement property) &&
+            property.ValueKind == JsonValueKind.Number && property.TryGetDouble(out value) && double.IsFinite(value);
+    }
+
+    private static int? TryGetPositiveInt(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out JsonElement property) && property.TryGetInt32(out int value) && value > 0 ? value : null;
 
     private async Task<VisionHoleMeasurement?> GetHoleMeasurementAsync()
     {

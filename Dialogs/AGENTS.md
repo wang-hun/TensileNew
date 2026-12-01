@@ -12,6 +12,6 @@
 | 相机选择 | `CameraSelectionWindow.xaml.cs` | 设备选择事件 | MainWindow 交给 `CameraCaptureService` |
 | 视觉缺陷结果 | `VisionDefectWindow.xaml`、`VisionDefectWindow.xaml.cs` | `ShowResult(imagePath, annotations)`、`SetPhysicalDimensions()`、`SetReference2Diameters()` | 显示指定 BMP 并叠加原图像素坐标框；旧物理尺寸显示外径、内径、高度，参考值2仅显示外径、内径且单独报告错误；滚轮缩放、拖动和平移由 `ZoomableImageViewport` 处理；窗口不调用检测 API 或 PLC，当前 TCP stop 消息不能提供标注框 |
 | 回放和数据 | `LoadDataWindow.xaml.cs`、`PlotWindow.xaml.cs`、`VariableWindow.xaml.cs` | 展示 / 用户交互 | 数据源分别由 TrialDataStore、LoadPlotController、DataAqc 提供 |
-| 视觉设置 | `VisionDebugSettingsWindow.cs`、`VariableWindow.xaml.cs` | 主变量页/独立变量窗口打开设置弹窗 | 弹窗收集配置（含独立的圆心实时显示开关）；主窗口负责持久化、识别软件重连及应用圆心调试状态 |
+| 视觉设置 | `VisionDebugSettingsWindow.cs`、`VariableWindow.xaml.cs` | 主变量页/独立变量窗口打开设置弹窗 | 弹窗收集配置（含孔圆心、外圆环圆心和圆心差值独立开关及检测 HTTP 地址）；主窗口负责持久化、识别软件重连及应用圆心调试状态 |
 
 新增或修改弹窗时保留 HandyControl / WPF 方式，不添加装饰性主题边框；布局遵守根 `AGENTS.md` 尺寸核算规则。

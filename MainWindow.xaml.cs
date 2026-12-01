@@ -2805,7 +2805,10 @@ public partial class MainWindow : Window
     private async Task ApplyVisionCenterDebugSettingAsync()
     {
         VisionCameraPanel.StopCenterDebug();
-        if (!_viewModel.Setting.VisionCenterDebugEnabled) return;
+        bool showHoleCenter = _viewModel.Setting.VisionCenterDebugEnabled;
+        bool showOuterCenter = _viewModel.Setting.VisionOuterCenterDebugEnabled;
+        bool showCenterDelta = _viewModel.Setting.VisionCenterDeltaDebugEnabled;
+        if (!showHoleCenter && !showOuterCenter && !showCenterDelta) return;
         if (!_visionCameraAvailable)
         {
             ShowWarning("圆心实时显示需要可用的视觉相机。");
@@ -2817,7 +2820,8 @@ public partial class MainWindow : Window
             string directory = Path.GetFullPath(_viewModel.Setting.VisionSoftwareImageDirectory, AppContext.BaseDirectory);
             string imagePath = Path.Combine(directory, _viewModel.Setting.VisionSoftwareImageFileName);
             await VisionCameraPanel.StartCenterDebugAsync(imagePath, _viewModel.Setting.VisionSoftwareCaptureIntervalMs,
-                _visionSoftware.GetHoleCenterAsync);
+                showHoleCenter, showOuterCenter, showCenterDelta,
+                _visionSoftware.GetHoleCenterAsync, _visionSoftware.GetOuterRingCenterAsync);
         }
         catch (Exception exception)
         {

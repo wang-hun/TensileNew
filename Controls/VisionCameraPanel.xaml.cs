@@ -42,10 +42,17 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private bool _centerDebugPending;
     private int _centerDebugGeneration;
     private string? _centerDebugImagePath;
-    private Func<Task<VisionHoleCenter?>>? _centerDebugRequest;
+    private Func<Task<VisionHoleCenter?>>? _holeCenterDebugRequest;
+    private Func<string, Task<VisionHoleCenter?>>? _outerCenterDebugRequest;
+    private bool _holeCenterDebugEnabled;
+    private bool _outerCenterDebugEnabled;
+    private bool _centerDeltaDebugEnabled;
     private VisionHoleCenter? _holeCenter;
-    private int _holeCenterPixelWidth;
-    private int _holeCenterPixelHeight;
+    private VisionHoleCenter? _outerCenter;
+    private int _holeCenterImageWidth;
+    private int _holeCenterImageHeight;
+    private int _outerCenterImageWidth;
+    private int _outerCenterImageHeight;
     private bool _singleSavePending;
     private bool _isReleasing;
     private bool _isLoadingDevices;
@@ -191,15 +198,23 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         StopInterval_Click(this, new RoutedEventArgs());
     }
 
-    public async Task StartCenterDebugAsync(string imagePath, int intervalMilliseconds, Func<Task<VisionHoleCenter?>> requestCenter)
+    public async Task StartCenterDebugAsync(string imagePath, int intervalMilliseconds,
+        bool showHoleCenter, bool showOuterCenter, bool showCenterDelta,
+        Func<Task<VisionHoleCenter?>> requestHoleCenter,
+        Func<string, Task<VisionHoleCenter?>> requestOuterCenter)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
         ArgumentOutOfRangeException.ThrowIfLessThan(intervalMilliseconds, 1);
-        ArgumentNullException.ThrowIfNull(requestCenter);
+        ArgumentNullException.ThrowIfNull(requestHoleCenter);
+        ArgumentNullException.ThrowIfNull(requestOuterCenter);
 
         int generation = Interlocked.Increment(ref _centerDebugGeneration);
         _centerDebugImagePath = imagePath;
-        _centerDebugRequest = requestCenter;
+        _holeCenterDebugRequest = requestHoleCenter;
+        _outerCenterDebugRequest = requestOuterCenter;
+        _holeCenterDebugEnabled = showHoleCenter;
+        _outerCenterDebugEnabled = showOuterCenter;
+        _centerDeltaDebugEnabled = showCenterDelta;
         _centerDebugRequested = true;
         _centerDebugTimer.Interval = TimeSpan.FromMilliseconds(intervalMilliseconds);
         ClearHoleCenterMarker();
@@ -227,7 +242,11 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _centerDebugRequested = false;
         _centerDebugTimer.Stop();
         _centerDebugImagePath = null;
-        _centerDebugRequest = null;
+        _holeCenterDebugRequest = null;
+        _outerCenterDebugRequest = null;
+        _holeCenterDebugEnabled = false;
+        _outerCenterDebugEnabled = false;
+        _centerDeltaDebugEnabled = false;
         ClearHoleCenterMarker();
     }
 
@@ -672,8 +691,10 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (_isReleasing || !_centerDebugRequested || _centerDebugPending) return;
         BitmapSource? latestImage = GetLatestCapturedImage();
         string? imagePath = _centerDebugImagePath;
-        Func<Task<VisionHoleCenter?>>? requestCenter = _centerDebugRequest;
-        if (latestImage is null || string.IsNullOrWhiteSpace(imagePath) || requestCenter is null) return;
+        Func<Task<VisionHoleCenter?>>? requestHoleCenter = _holeCenterDebugRequest;
+        Func<string, Task<VisionHoleCenter?>>? requestOuterCenter = _outerCenterDebugRequest;
+        if (latestImage is null || string.IsNullOrWhiteSpace(imagePath) ||
+            (_holeCenterDebugEnabled && requestHoleCenter is null) || (_outerCenterDebugEnabled && requestOuterCenter is null)) return;
 
         int generation = Volatile.Read(ref _centerDebugGeneration);
         BitmapSource image = latestImage;
@@ -686,17 +707,24 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             await completion;
             if (generation != Volatile.Read(ref _centerDebugGeneration) || !_centerDebugRequested) return;
 
-            VisionHoleCenter? center = await requestCenter();
+            bool requestHole = _holeCenterDebugEnabled || _centerDeltaDebugEnabled;
+            bool requestOuter = _outerCenterDebugEnabled || _centerDeltaDebugEnabled;
+            VisionHoleCenter? holeCenter = requestHole ? await requestHoleCenter!() : null;
             if (generation != Volatile.Read(ref _centerDebugGeneration) || !_centerDebugRequested) return;
-            if (center is null)
-            {
-                ClearHoleCenterMarker();
-                SetStatus("识别程序未返回有效圆心");
-                return;
-            }
+            VisionHoleCenter? outerCenter = requestOuter ? await requestOuterCenter!(imagePath) : null;
+            if (generation != Volatile.Read(ref _centerDebugGeneration) || !_centerDebugRequested) return;
 
-            ShowHoleCenterMarker(center, image.PixelWidth, image.PixelHeight);
-            SetStatus($"圆心：({center.X:F1}, {center.Y:F1}) px");
+            ShowCenterMarkers(_holeCenterDebugEnabled ? holeCenter : null, _outerCenterDebugEnabled ? outerCenter : null,
+                holeCenter, outerCenter, image.PixelWidth, image.PixelHeight);
+            if (requestHole && holeCenter is null) SetStatus("识别程序未返回有效孔圆心");
+            else if (requestOuter && outerCenter is null) SetStatus("圆环检测 HTTP 接口未返回有效外圆心");
+            else if (_centerDeltaDebugEnabled && holeCenter is not null && outerCenter is not null)
+            {
+                double deltaX = outerCenter.X - holeCenter.X;
+                double deltaY = outerCenter.Y - holeCenter.Y;
+                SetStatus($"圆心差值：ΔX {deltaX:F2} px，ΔY {deltaY:F2} px");
+            }
+            else SetStatus("圆心实时显示已更新");
         }
         catch (Exception exception)
         {
@@ -712,49 +740,80 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
     }
 
-    private void ShowHoleCenterMarker(VisionHoleCenter center, int pixelWidth, int pixelHeight)
+    private void ShowCenterMarkers(VisionHoleCenter? holeMarker, VisionHoleCenter? outerMarker,
+        VisionHoleCenter? holeCenter, VisionHoleCenter? outerCenter, int pixelWidth, int pixelHeight)
     {
-        _holeCenter = center;
-        _holeCenterPixelWidth = pixelWidth;
-        _holeCenterPixelHeight = pixelHeight;
+        _holeCenter = holeMarker;
+        _holeCenterImageWidth = holeMarker?.ImageWidth ?? pixelWidth;
+        _holeCenterImageHeight = holeMarker?.ImageHeight ?? pixelHeight;
+        _outerCenter = outerMarker;
+        _outerCenterImageWidth = outerMarker?.ImageWidth ?? pixelWidth;
+        _outerCenterImageHeight = outerMarker?.ImageHeight ?? pixelHeight;
+        if (_centerDeltaDebugEnabled && holeCenter is not null && outerCenter is not null)
+        {
+            double deltaX = outerCenter.X - holeCenter.X;
+            double deltaY = outerCenter.Y - holeCenter.Y;
+            double distance = Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
+            CenterDeltaText.Text = $"ΔX  {deltaX.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture)} px    " +
+                $"ΔY  {deltaY.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture)} px    " +
+                $"Δ  {distance.ToString("0.00", CultureInfo.InvariantCulture)} px";
+            CenterDeltaText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CenterDeltaText.Visibility = _centerDeltaDebugEnabled ? Visibility.Visible : Visibility.Collapsed;
+            CenterDeltaText.Text = _centerDeltaDebugEnabled ? "等待两个圆心结果…" : string.Empty;
+        }
         UpdateHoleCenterMarkerGeometry();
     }
 
     private void ClearHoleCenterMarker()
     {
         _holeCenter = null;
-        _holeCenterPixelWidth = 0;
-        _holeCenterPixelHeight = 0;
+        _outerCenter = null;
+        _holeCenterImageWidth = 0;
+        _holeCenterImageHeight = 0;
+        _outerCenterImageWidth = 0;
+        _outerCenterImageHeight = 0;
         HoleCenterHorizontalLine.Visibility = Visibility.Collapsed;
         HoleCenterVerticalLine.Visibility = Visibility.Collapsed;
+        OuterCenterHorizontalLine.Visibility = Visibility.Collapsed;
+        OuterCenterVerticalLine.Visibility = Visibility.Collapsed;
+        CenterDeltaText.Visibility = Visibility.Collapsed;
     }
 
     private void UpdateHoleCenterMarkerGeometry()
     {
-        if (_holeCenter is not VisionHoleCenter center || _holeCenterPixelWidth <= 0 || _holeCenterPixelHeight <= 0 ||
-            CameraImageCanvas.Width <= 0 || CameraImageCanvas.Height <= 0 ||
-            center.X < 0 || center.X > _holeCenterPixelWidth || center.Y < 0 || center.Y > _holeCenterPixelHeight)
-        {
-            HoleCenterHorizontalLine.Visibility = Visibility.Collapsed;
-            HoleCenterVerticalLine.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        double x = center.X * CameraImageCanvas.Width / _holeCenterPixelWidth;
-        double y = center.Y * CameraImageCanvas.Height / _holeCenterPixelHeight;
         double scale = Math.Max(0.0001, _imageScale.ScaleX);
         double halfLength = 12 / scale;
         double thickness = 2 / scale;
-        HoleCenterHorizontalLine.X1 = x - halfLength;
-        HoleCenterHorizontalLine.X2 = x + halfLength;
-        HoleCenterHorizontalLine.Y1 = HoleCenterHorizontalLine.Y2 = y;
-        HoleCenterVerticalLine.X1 = HoleCenterVerticalLine.X2 = x;
-        HoleCenterVerticalLine.Y1 = y - halfLength;
-        HoleCenterVerticalLine.Y2 = y + halfLength;
-        HoleCenterHorizontalLine.StrokeThickness = thickness;
-        HoleCenterVerticalLine.StrokeThickness = thickness;
-        HoleCenterHorizontalLine.Visibility = Visibility.Visible;
-        HoleCenterVerticalLine.Visibility = Visibility.Visible;
+        UpdateCenterCrosshair(_holeCenter, _holeCenterImageWidth, _holeCenterImageHeight,
+            HoleCenterHorizontalLine, HoleCenterVerticalLine, halfLength, thickness);
+        UpdateCenterCrosshair(_outerCenter, _outerCenterImageWidth, _outerCenterImageHeight,
+            OuterCenterHorizontalLine, OuterCenterVerticalLine, halfLength, thickness);
+    }
+
+    private void UpdateCenterCrosshair(VisionHoleCenter? center, int imageWidth, int imageHeight,
+        System.Windows.Shapes.Line horizontal, System.Windows.Shapes.Line vertical, double halfLength, double thickness)
+    {
+        if (center is null || imageWidth <= 0 || imageHeight <= 0 || CameraImageCanvas.Width <= 0 || CameraImageCanvas.Height <= 0 ||
+            center.X < 0 || center.X > imageWidth || center.Y < 0 || center.Y > imageHeight)
+        {
+            horizontal.Visibility = Visibility.Collapsed;
+            vertical.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        double x = center.X * CameraImageCanvas.Width / imageWidth;
+        double y = center.Y * CameraImageCanvas.Height / imageHeight;
+        horizontal.X1 = x - halfLength;
+        horizontal.X2 = x + halfLength;
+        horizontal.Y1 = horizontal.Y2 = y;
+        vertical.X1 = vertical.X2 = x;
+        vertical.Y1 = y - halfLength;
+        vertical.Y2 = y + halfLength;
+        horizontal.StrokeThickness = vertical.StrokeThickness = thickness;
+        horizontal.Visibility = vertical.Visibility = Visibility.Visible;
     }
 
     private async Task ObserveQueuedSaveAsync(Task<string> completion)

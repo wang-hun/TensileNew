@@ -114,6 +114,9 @@ namespace TensileNeW.Models
         public int VisionSoftwareCaptureIntervalMs { get; set; } = 500;
         public int VisionSoftwareReplyTimeoutMs { get; set; } = 400;
         public bool VisionCenterDebugEnabled { get; set; }
+        public bool VisionOuterCenterDebugEnabled { get; set; }
+        public bool VisionCenterDeltaDebugEnabled { get; set; }
+        public string VisionDetectionApiBaseAddress { get; set; } = "http://127.0.0.1:5080";
 
         private bool _NewVisionProcessingEnabled;
         public bool NewVisionProcessingEnabled
