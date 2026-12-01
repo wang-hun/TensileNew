@@ -19,6 +19,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private const double MinimumPreviewHeight = 120;
     private readonly DispatcherTimer _parameterTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _saveTimer = new();
+    private readonly DispatcherTimer _centerDebugTimer = new();
     private IVisionCameraService? _service;
     private BitmapSource? _latestImage;
     private BitmapSource? _latestCapturedImage;
@@ -37,6 +38,14 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private string? _saveQueueFailure;
     private bool _continuousSavingRequested;
     private bool _continuousSavePending;
+    private bool _centerDebugRequested;
+    private bool _centerDebugPending;
+    private int _centerDebugGeneration;
+    private string? _centerDebugImagePath;
+    private Func<Task<VisionHoleCenter?>>? _centerDebugRequest;
+    private VisionHoleCenter? _holeCenter;
+    private int _holeCenterPixelWidth;
+    private int _holeCenterPixelHeight;
     private bool _singleSavePending;
     private bool _isReleasing;
     private bool _isLoadingDevices;
@@ -59,6 +68,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         SavePathTextBox.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ECS");
         _parameterTimer.Tick += async (_, _) => await ReadParametersAsync(false);
         _saveTimer.Tick += async (_, _) => await QueueContinuousImageAsync();
+        _centerDebugTimer.Tick += async (_, _) => await QueueCenterDebugImageAsync();
     }
 
     public void SetBrand(string brandName) => CameraBrandBadge.Text = brandName;
@@ -181,12 +191,60 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         StopInterval_Click(this, new RoutedEventArgs());
     }
 
+    public async Task StartCenterDebugAsync(string imagePath, int intervalMilliseconds, Func<Task<VisionHoleCenter?>> requestCenter)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
+        ArgumentOutOfRangeException.ThrowIfLessThan(intervalMilliseconds, 1);
+        ArgumentNullException.ThrowIfNull(requestCenter);
+
+        int generation = Interlocked.Increment(ref _centerDebugGeneration);
+        _centerDebugImagePath = imagePath;
+        _centerDebugRequest = requestCenter;
+        _centerDebugRequested = true;
+        _centerDebugTimer.Interval = TimeSpan.FromMilliseconds(intervalMilliseconds);
+        ClearHoleCenterMarker();
+        try
+        {
+            if (_service?.IsConnected != true)
+            {
+                SetStatus("圆心实时显示正在等待相机连接");
+                return;
+            }
+            await StartCenterDebugCaptureIfReadyAsync();
+            if (generation != Volatile.Read(ref _centerDebugGeneration) || !_centerDebugRequested) return;
+            SetStatus("圆心实时显示已开始");
+        }
+        catch
+        {
+            if (generation == Volatile.Read(ref _centerDebugGeneration)) StopCenterDebug();
+            throw;
+        }
+    }
+
+    public void StopCenterDebug()
+    {
+        Interlocked.Increment(ref _centerDebugGeneration);
+        _centerDebugRequested = false;
+        _centerDebugTimer.Stop();
+        _centerDebugImagePath = null;
+        _centerDebugRequest = null;
+        ClearHoleCenterMarker();
+    }
+
+    private async Task StartCenterDebugCaptureIfReadyAsync()
+    {
+        if (!_centerDebugRequested || _service?.IsConnected != true) return;
+        await EnsureCaptureAsync();
+        if (_centerDebugRequested) _centerDebugTimer.Start();
+    }
+
     public Task ActivateAsync() => RefreshDevicesAsync(autoConnectSavedDevice: true);
 
     public async ValueTask ReleaseAsync()
     {
         _parameterTimer.Stop();
         _saveTimer.Stop();
+        StopCenterDebug();
         _isReleasing = true;
         _continuousSavingRequested = false;
         try
@@ -330,6 +388,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 }
             }
             await ReadParametersAsync(!autoSetAttempted);
+            await StartCenterDebugCaptureIfReadyAsync();
             _parameterTimer.Start();
             UpdateControlAvailability();
             ImageHintText.Text = "相机已连接，点击“开始实时采集”显示实时画面。";
@@ -397,6 +456,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         try
         {
             await _service.StartCaptureAsync();
+            if (_centerDebugRequested) _centerDebugTimer.Start();
             StartCaptureButton.IsEnabled = false;
             StopCaptureButton.IsEnabled = true;
             ImageHintPanel.Visibility = Visibility.Collapsed;
@@ -411,6 +471,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (_service is null) return;
         _continuousSavingRequested = false;
         _saveTimer.Stop();
+        _centerDebugTimer.Stop();
+        ClearHoleCenterMarker();
         try
         {
             await _service.StopCaptureAsync();
@@ -605,6 +667,96 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
     }
 
+    private async Task QueueCenterDebugImageAsync()
+    {
+        if (_isReleasing || !_centerDebugRequested || _centerDebugPending) return;
+        BitmapSource? latestImage = GetLatestCapturedImage();
+        string? imagePath = _centerDebugImagePath;
+        Func<Task<VisionHoleCenter?>>? requestCenter = _centerDebugRequest;
+        if (latestImage is null || string.IsNullOrWhiteSpace(imagePath) || requestCenter is null) return;
+
+        int generation = Volatile.Read(ref _centerDebugGeneration);
+        BitmapSource image = latestImage;
+        _centerDebugPending = true;
+        try
+        {
+            Task<string> completion = await _imageSaveQueue.QueueLatestAsync(image, imagePath,
+                mayPublish: () => generation == Volatile.Read(ref _centerDebugGeneration) && _centerDebugRequested,
+                nativeSave: _service is IVisionCameraNativeImageSaver saver ? path => saver.SaveFrameAsync(path) : null);
+            await completion;
+            if (generation != Volatile.Read(ref _centerDebugGeneration) || !_centerDebugRequested) return;
+
+            VisionHoleCenter? center = await requestCenter();
+            if (generation != Volatile.Read(ref _centerDebugGeneration) || !_centerDebugRequested) return;
+            if (center is null)
+            {
+                ClearHoleCenterMarker();
+                SetStatus("识别程序未返回有效圆心");
+                return;
+            }
+
+            ShowHoleCenterMarker(center, image.PixelWidth, image.PixelHeight);
+            SetStatus($"圆心：({center.X:F1}, {center.Y:F1}) px");
+        }
+        catch (Exception exception)
+        {
+            if (generation == Volatile.Read(ref _centerDebugGeneration) && _centerDebugRequested)
+            {
+                ClearHoleCenterMarker();
+                SetStatus($"圆心实时显示失败：{exception.Message}");
+            }
+        }
+        finally
+        {
+            _centerDebugPending = false;
+        }
+    }
+
+    private void ShowHoleCenterMarker(VisionHoleCenter center, int pixelWidth, int pixelHeight)
+    {
+        _holeCenter = center;
+        _holeCenterPixelWidth = pixelWidth;
+        _holeCenterPixelHeight = pixelHeight;
+        UpdateHoleCenterMarkerGeometry();
+    }
+
+    private void ClearHoleCenterMarker()
+    {
+        _holeCenter = null;
+        _holeCenterPixelWidth = 0;
+        _holeCenterPixelHeight = 0;
+        HoleCenterHorizontalLine.Visibility = Visibility.Collapsed;
+        HoleCenterVerticalLine.Visibility = Visibility.Collapsed;
+    }
+
+    private void UpdateHoleCenterMarkerGeometry()
+    {
+        if (_holeCenter is not VisionHoleCenter center || _holeCenterPixelWidth <= 0 || _holeCenterPixelHeight <= 0 ||
+            CameraImageCanvas.Width <= 0 || CameraImageCanvas.Height <= 0 ||
+            center.X < 0 || center.X > _holeCenterPixelWidth || center.Y < 0 || center.Y > _holeCenterPixelHeight)
+        {
+            HoleCenterHorizontalLine.Visibility = Visibility.Collapsed;
+            HoleCenterVerticalLine.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        double x = center.X * CameraImageCanvas.Width / _holeCenterPixelWidth;
+        double y = center.Y * CameraImageCanvas.Height / _holeCenterPixelHeight;
+        double scale = Math.Max(0.0001, _imageScale.ScaleX);
+        double halfLength = 12 / scale;
+        double thickness = 2 / scale;
+        HoleCenterHorizontalLine.X1 = x - halfLength;
+        HoleCenterHorizontalLine.X2 = x + halfLength;
+        HoleCenterHorizontalLine.Y1 = HoleCenterHorizontalLine.Y2 = y;
+        HoleCenterVerticalLine.X1 = HoleCenterVerticalLine.X2 = x;
+        HoleCenterVerticalLine.Y1 = y - halfLength;
+        HoleCenterVerticalLine.Y2 = y + halfLength;
+        HoleCenterHorizontalLine.StrokeThickness = thickness;
+        HoleCenterVerticalLine.StrokeThickness = thickness;
+        HoleCenterHorizontalLine.Visibility = Visibility.Visible;
+        HoleCenterVerticalLine.Visibility = Visibility.Visible;
+    }
+
     private async Task ObserveQueuedSaveAsync(Task<string> completion)
     {
         try
@@ -696,6 +848,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                     CameraImage.Height = image.Height;
                     _imageViewAdjusted = false;
                 }
+                UpdateHoleCenterMarkerGeometry();
                 ResetImageViewButton.IsEnabled = true;
                 if (!_imageViewAdjusted) ResetImageView();
                 ImageHintPanel.Visibility = Visibility.Collapsed;
@@ -725,6 +878,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _imageTranslation.Y = pointer.Y - (pointer.Y - _imageTranslation.Y) * factor;
         _imageScale.ScaleX = _fitScale * _userZoom;
         _imageScale.ScaleY = _fitScale * _userZoom;
+        UpdateHoleCenterMarkerGeometry();
         ConstrainImageTranslation();
         e.Handled = true;
     }
@@ -784,6 +938,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _imageTranslation.X = (CameraViewport.ActualWidth - image.Width * _fitScale) / 2;
         _imageTranslation.Y = (CameraViewport.ActualHeight - image.Height * _fitScale) / 2;
         _imageViewAdjusted = false;
+        UpdateHoleCenterMarkerGeometry();
     }
     private void ConstrainImageTranslation()
     {
@@ -802,6 +957,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         _continuousSavingRequested = false;
         _saveTimer.Stop();
+        _centerDebugTimer.Stop();
+        ClearHoleCenterMarker();
         if (_service is not null)
         {
             try { await _service.StopCaptureAsync(); }

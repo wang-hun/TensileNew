@@ -37,6 +37,21 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
         return request.Completion.Task;
     }
 
+    public async ValueTask<Task<string>> QueueLatestAsync(BitmapSource image, string latestPath, CancellationToken ct = default,
+        Func<bool>? mayPublish = null, Action<Exception>? latestFailed = null, Action? latestPublishing = null,
+        Func<string, Task>? nativeSave = null)
+    {
+        string directory = Path.GetDirectoryName(latestPath) ?? throw new InvalidOperationException("固定图片路径无效。");
+        string fileName = Path.GetFileNameWithoutExtension(latestPath);
+        string extension = Path.GetExtension(latestPath);
+        string temporaryPath = Path.Combine(directory, $".{fileName}.{Guid.NewGuid():N}.tmp{extension}");
+        TaskCompletionSource<string> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        SaveRequest request = new(image, temporaryPath, result, latestPath, null, mayPublish, latestFailed,
+            latestPublishing, nativeSave, RAM.SettingModel?.VisionTimingEnabled != false ? Stopwatch.GetTimestamp() : 0, true);
+        await _requests.Writer.WriteAsync(request, ct).ConfigureAwait(false);
+        return request.Completion.Task;
+    }
+
     public async ValueTask DisposeAsync()
     {
         _requests.Writer.TryComplete();
@@ -47,7 +62,7 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
     {
         string filePath = Path.Combine(directory, $"相机_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Interlocked.Increment(ref _fileSequence):D6}.bmp");
         TaskCompletionSource<string> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        return new SaveRequest(image, filePath, result, latestPath, latestSaved, mayPublish, latestFailed, latestPublishing, nativeSave, RAM.SettingModel?.VisionTimingEnabled != false ? Stopwatch.GetTimestamp() : 0);
+        return new SaveRequest(image, filePath, result, latestPath, latestSaved, mayPublish, latestFailed, latestPublishing, nativeSave, RAM.SettingModel?.VisionTimingEnabled != false ? Stopwatch.GetTimestamp() : 0, false);
     }
 
     private void ImageWriterLoop()
@@ -69,8 +84,8 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
                         {
                             string latestDirectory = Path.GetDirectoryName(request.LatestPath) ?? throw new InvalidOperationException();
                             Directory.CreateDirectory(latestDirectory);
-                            string temporaryPath = request.LatestPath + ".tmp";
-                            File.Copy(request.FilePath, temporaryPath, true);
+                            string temporaryPath = request.MoveSourceToLatest ? request.FilePath : request.LatestPath + ".tmp";
+                            if (!request.MoveSourceToLatest) File.Copy(request.FilePath, temporaryPath, true);
                             if (request.MayPublish?.Invoke() != false)
                             {
                                 request.LatestPublishing?.Invoke();
@@ -79,8 +94,13 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
                             }
                             else File.Delete(temporaryPath);
                         }
-                        catch (Exception exception) { request.LatestFailed?.Invoke(exception); }
+                        catch (Exception exception)
+                        {
+                            request.LatestFailed?.Invoke(exception);
+                            if (request.MoveSourceToLatest) throw;
+                        }
                     }
+                    else if (request.MoveSourceToLatest) File.Delete(request.FilePath);
                     if (total is not null)
                         Logger.Info("视觉图片保存完成：队列等待 {0:F1}ms，图像写盘 {1:F1}ms，固定路径复制交接 {2:F1}ms，文件 {3}。",
                             queueWaitMilliseconds, saveMilliseconds, total.Elapsed.TotalMilliseconds - saveMilliseconds, request.FilePath);
@@ -88,6 +108,11 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
                 }
                 catch (Exception exception)
                 {
+                    if (request.MoveSourceToLatest)
+                    {
+                        try { File.Delete(request.FilePath); }
+                        catch (Exception cleanupException) { Logger.Warn(cleanupException, "清理圆心调试临时图片失败：{0}", request.FilePath); }
+                    }
                     request.Completion.TrySetException(exception);
                 }
             }
@@ -113,5 +138,5 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
         encoder.Save(stream);
     }
 
-    private sealed record SaveRequest(BitmapSource Image, string FilePath, TaskCompletionSource<string> Completion, string? LatestPath, Action? LatestSaved, Func<bool>? MayPublish, Action<Exception>? LatestFailed, Action? LatestPublishing, Func<string, Task>? NativeSave, long QueuedAtTimestamp);
+    private sealed record SaveRequest(BitmapSource Image, string FilePath, TaskCompletionSource<string> Completion, string? LatestPath, Action? LatestSaved, Func<bool>? MayPublish, Action<Exception>? LatestFailed, Action? LatestPublishing, Func<string, Task>? NativeSave, long QueuedAtTimestamp, bool MoveSourceToLatest);
 }

@@ -2,16 +2,21 @@ using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using NLog;
 using TensileNeW.Models;
 
 namespace TensileNeW.Services;
 
 public sealed record VisionDefectBox(double CenterX, double CenterY, double Left, double Top, double Right, double Bottom);
+public sealed record VisionHoleCenter(double X, double Y);
 
 public sealed class VisionSoftwareService : IAsyncDisposable
 {
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+    private static readonly Regex NumericFieldPattern = new(
+        @"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private readonly SettingModel _settings;
     private readonly Func<IReadOnlyList<VisionDefectBox>, Task> _onCrack;
     private readonly Action<string> _warning;
@@ -146,13 +151,44 @@ public sealed class VisionSoftwareService : IAsyncDisposable
 
     public async Task<double?> GetHoleRadiusAsync()
     {
+        return (await GetHoleMeasurementAsync())?.Radius;
+    }
+
+    public async Task<VisionHoleCenter?> GetHoleCenterAsync()
+    {
+        VisionHoleMeasurement? measurement = await GetHoleMeasurementAsync();
+        if (measurement?.CenterX is not double centerX || measurement.CenterY is not double centerY) return null;
+        return new VisionHoleCenter(centerX, centerY);
+    }
+
+    private async Task<VisionHoleMeasurement?> GetHoleMeasurementAsync()
+    {
         string imagePath = GetConfiguredImagePath();
         string? response = await SendRequestAsync($"hole \"{imagePath}\"", replyTimeout: TimeSpan.FromSeconds(2));
-        if (response is null) return null;
-        string[] fields = response.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return fields.Length >= 2 && fields[0] == "hole" &&
-            double.TryParse(fields[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double holeRadius) &&
-            double.IsFinite(holeRadius) && holeRadius > 0d ? holeRadius : null;
+        if (response is null || !response.StartsWith("hole ", StringComparison.Ordinal)) return null;
+
+        MatchCollection matches = NumericFieldPattern.Matches(response);
+        if (matches.Count < 1 ||
+            !double.TryParse(matches[0].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double radius) ||
+            !double.IsFinite(radius) || radius <= 0d)
+        {
+            return null;
+        }
+
+        double? centerX = TryReadFiniteNonNegative(matches, 1);
+        double? centerY = TryReadFiniteNonNegative(matches, 2);
+        return new VisionHoleMeasurement(radius, centerX, centerY);
+    }
+
+    private static double? TryReadFiniteNonNegative(MatchCollection matches, int index)
+    {
+        if (index >= matches.Count ||
+            !double.TryParse(matches[index].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ||
+            !double.IsFinite(value) || value < 0d)
+        {
+            return null;
+        }
+        return value;
     }
 
     private async Task CheckImageAsync()
@@ -350,4 +386,6 @@ public sealed class VisionSoftwareService : IAsyncDisposable
         _requestGate.Dispose();
         _gate.Dispose();
     }
+
+    private sealed record VisionHoleMeasurement(double Radius, double? CenterX, double? CenterY);
 }

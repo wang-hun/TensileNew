@@ -113,6 +113,7 @@ namespace TensileNeW.Models
         public string VisionSoftwareImageFileName { get; set; } = "latest.bmp";
         public int VisionSoftwareCaptureIntervalMs { get; set; } = 500;
         public int VisionSoftwareReplyTimeoutMs { get; set; } = 400;
+        public bool VisionCenterDebugEnabled { get; set; }
 
         private bool _NewVisionProcessingEnabled;
         public bool NewVisionProcessingEnabled

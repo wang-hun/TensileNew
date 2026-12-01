@@ -391,6 +391,7 @@ public partial class MainWindow : Window
         if (_newVisionProcessingService.IsEnabled && _visionCameraAvailable)
         {
             await VisionCameraPanel.ActivateAsync();
+            await ApplyVisionCenterDebugSettingAsync();
         }
 
         // 启动连接可能在超时边界之后才完成，不能使用 App 启动阶段的瞬时返回值决定失败提示。
@@ -1403,6 +1404,7 @@ public partial class MainWindow : Window
         CameraModeButton.IsChecked = true;
         SetAnalysisMode(true);
         await VisionCameraPanel.ActivateAsync();
+        await ApplyVisionCenterDebugSettingAsync();
     }
 
     private void SetAnalysisMode(bool showCamera)
@@ -2796,6 +2798,31 @@ public partial class MainWindow : Window
             await _visionSoftware.EndAsync();
             _viewModel.SaveSettings();
             _visionSoftware.Reconnect();
+            await ApplyVisionCenterDebugSettingAsync();
+        }
+    }
+
+    private async Task ApplyVisionCenterDebugSettingAsync()
+    {
+        VisionCameraPanel.StopCenterDebug();
+        if (!_viewModel.Setting.VisionCenterDebugEnabled) return;
+        if (!_visionCameraAvailable)
+        {
+            ShowWarning("圆心实时显示需要可用的视觉相机。");
+            return;
+        }
+
+        try
+        {
+            string directory = Path.GetFullPath(_viewModel.Setting.VisionSoftwareImageDirectory, AppContext.BaseDirectory);
+            string imagePath = Path.Combine(directory, _viewModel.Setting.VisionSoftwareImageFileName);
+            await VisionCameraPanel.StartCenterDebugAsync(imagePath, _viewModel.Setting.VisionSoftwareCaptureIntervalMs,
+                _visionSoftware.GetHoleCenterAsync);
+        }
+        catch (Exception exception)
+        {
+            Logger.Warn(exception, "启动圆心实时显示失败。");
+            ShowWarning($"启动圆心实时显示失败：{exception.Message}");
         }
     }
 

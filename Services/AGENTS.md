@@ -11,7 +11,7 @@
 | 实时 / 回放数据 | `TrialDataStore.cs` / `TrialDataStore` | 入队、试验分组、回放、临时库清理 | `DataAqc.Enqueue()` 是实时持久化接入点；调试辅助不得另写数据库 |
 | 报告 | `TestReportService.cs` / `TestReportService` | 报告文档生成 | 算法整合导出不得替换报告原始曲线截图 |
 | 新视觉图片保存 | `VisionImageSaveQueue.cs` / `VisionImageSaveQueue` | 专属 worker 串行 BMP 编码与落盘 | 保存使用独立于 UI 的最新采集帧快照和有界异步队列；连续保存通过异步背压等待队列空位，不丢弃已触发图像；检测时附加覆盖固定 BMP；不在 UI 线程编码 / 写盘 |
-| 识别软件通信 | `VisionSoftwareService.cs`、`VisionCrackReaction.cs` | TCP 状态机、start/check/radius/hole/end 请求、缺陷停机响应 | 按 `vision/联机协议.md` 收发 UTF-8 行协议；`check` 必须附带配置的固定 BMP 绝对路径，逐条等待 `skip`/`stop`/`error`；半径接口串行独立发起 `radius` 和 `hole <路径>`，后者只取顶面中心孔半径；stop 坐标解析后先确认 PLC 停止成功，再显示缺陷窗体 |
+| 识别软件通信 | `VisionSoftwareService.cs`、`VisionCrackReaction.cs` | TCP 状态机、start/check/radius/hole/end 请求、缺陷停机响应 | 按 `vision/联机协议.md` 收发 UTF-8 行协议；`check` 必须附带配置的固定 BMP 绝对路径，逐条等待 `skip`/`stop`/`error`；半径接口串行独立发起 `radius` 和 `hole <路径>`，`hole` 同时解析顶面中心孔半径及原图像素圆心；stop 坐标解析后先确认 PLC 停止成功，再显示缺陷窗体 |
 | 物理尺寸标定 | `RingPhysicalCalibration.cs` | 启动加载、参数验证、直径和高度计算 | 标定 JSON 从运行目录读取；调试附加时从控制台流程弹出原生文件选择窗口，不要求输入路径；无效文件提示并允许重选，取消本次不加载旧文件；缺失、格式错误或计算失败不阻断停机和缺陷窗口；旧值用 `radius` 内、外半径分别算直径，旧高度仅按内直径计算；参考值2额外读取可选 `Dt`（mm）、`F`（mm）、`s`（μm），以 `hole` 顶面中心孔半径及 `Dt` 计算 `mt`，`fp=1000F/s`（pixel），套用公式1算内外径，不算高度，也不使用旧值的 `M10`、`H` |
 | 外置识别程序宿主 | `RingInspectHostService.cs` / `RingInspectHostService` | 启动、就绪握手、展示 / 退出 | 仅新视觉启用时创建隐藏的引导 HWND，并只传可选 `--host-hwnd`；识别端在首次显示前改为子窗口，随后按原 Loaded 流程读取自身配置并启动既有服务；就绪消息确认后 ECS 才启动既有连接；不传启动配置或 TCP 端口，不复制协议或检测逻辑；无参数双击行为保持原样；缺失仅日志与现有弹窗；标题 / 图标 / 替代栏归 `RingInspectHostWindow` 管理 |
 | 位移重采样 | `DisplacementResamplingService.cs` / `DisplacementResamplingService` | `SaveResampledDataToFile()` | 步长=速度/20，解析失败回退 0.05mm；覆盖外侧整间隔边界并线性外推；保存前快照，后台生成 |
@@ -31,6 +31,7 @@ UI 入口和重试实现在 `../MainWindow/MainWindow.Network.cs`：`RunNetworkP
 仅在用户明确要求时新增 `SineDebugDataService.cs`，不得作为产品功能提交。公式、重置、连接即停止和验收边界见根 `AGENTS.md`“本地调试”。调试点只能调用 `DataAqc.Enqueue()`，不得直接写曲线、`loadModels`、`TrialDataStore` 或 `LoadDataChanged`。
 
 - 新视觉 SDK 相机的 UI、上次设备选择、图片保存路径与连续保存间隔由 `VisionCameraPanel` 持久化到 `Setting.json`；仅在 `NewVisionProcessingService.IsEnabled` 时启动枚举与自动连接。`MvsCameraSdkService` 以稳定设备序列号重新解析当前索引，不能持久化即插即变的枚举索引。
+- 圆心实时显示使用 `VisionCameraPanel` 自己的独立计时器和 `VisionImageSaveQueue.QueueLatestAsync()` 原子覆盖固定 BMP，不得依赖或改变用户的连续保存状态；固定图写完后才能发送 `hole`，同一时刻只允许一个圆心请求在途。
 - 视觉相机 worker 的实时采集失败必须记录带原始异常的 NLog Error，再通知 UI；大恒 GetImage 的等待超时只表示本次尚未收到图像，不能因超时次数自动停采；连续无帧需节流记录带原始异常的警告，其他采集异常仍记录错误并通知 UI。日志路径由根目录 NLog.config 配置。
 
 - VisionCameraSdkResolver.Resolve() 依据构建标记和配置选择单一工厂；华睿探测目标机安装的 MVSDKmd.dll，大恒通过 GxIAPINET.dll 初始化并依赖目标机安装的厂商原生运行库，禁止自行预加载或打包原生 SDK。初始化失败时主窗仍运行并提示管理员。大恒 SDK 初始化、枚举、采集、图像转换、保存与销毁均在专属 worker；品牌选择不得改变 WinRT 摄像头预览路径。
