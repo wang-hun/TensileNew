@@ -11,6 +11,7 @@ namespace TensileNeW.Models
 {
     public class SettingModel: ObservableObject
     { 
+        public const double DefaultVisionRingInnerDiameterCorrectionRatio = 0.25d;
         public const string RuntimeDataSaveAlwaysYes = "始终是";
         public const string RuntimeDataSaveAskEveryTime = "每次询问";
         public const string RuntimeDataSaveAlwaysNo = "始终否";
@@ -117,6 +118,7 @@ namespace TensileNeW.Models
         public bool VisionOuterCenterDebugEnabled { get; set; }
         public bool VisionCenterDeltaDebugEnabled { get; set; }
         public string VisionDetectionApiBaseAddress { get; set; } = "http://127.0.0.1:5080";
+        public double VisionRingInnerDiameterCorrectionRatio { get; set; } = DefaultVisionRingInnerDiameterCorrectionRatio;
 
         private bool _NewVisionProcessingEnabled;
         public bool NewVisionProcessingEnabled

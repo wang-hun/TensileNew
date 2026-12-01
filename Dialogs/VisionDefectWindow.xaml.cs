@@ -7,7 +7,6 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using TensileNeW.Controls;
-using TensileNeW.Services;
 using IOPath = System.IO.Path;
 
 namespace TensileNeW;
@@ -36,9 +35,8 @@ public partial class VisionDefectWindow : Window
         _allowClose = true;
         Close();
     }
-    public void ShowResult(string imagePath, IReadOnlyList<VisionDefectAnnotation>? defects = null, RingPhysicalDimensions? physicalDimensions = null, string? physicalDimensionsError = null)
+    public void ShowResult(string imagePath, IReadOnlyList<VisionDefectAnnotation>? defects = null)
     {
-        SetPhysicalDimensions(physicalDimensions, physicalDimensionsError);
         ImageCanvas.Children.Clear();
         if (!File.Exists(imagePath))
         {
@@ -85,29 +83,14 @@ public partial class VisionDefectWindow : Window
         Dispatcher.BeginInvoke(_imageViewport.Reset);
     }
 
-    public void SetPhysicalDimensions(RingPhysicalDimensions? dimensions, string? error = null)
+    public void SetRingInnerDiameter(double? diameterMillimeters, string? error = null)
     {
-        if (dimensions is null)
-        {
-            PhysicalOuterDiameterTextBlock.Text = "物理外直径：-- mm";
-            PhysicalInnerDiameterTextBlock.Text = "物理内直径：-- mm";
-            PhysicalHeightTextBlock.Text = "物理高度：-- mm";
-            PhysicalDimensionStatusTextBlock.Text = string.IsNullOrWhiteSpace(error) ? "物理尺寸不可用" : error;
-            return;
-        }
-
-        PhysicalOuterDiameterTextBlock.Text = $"物理外直径：{dimensions.OuterDiameterMillimeters.ToString("F2", CultureInfo.InvariantCulture)} mm";
-        PhysicalInnerDiameterTextBlock.Text = $"物理内直径：{dimensions.InnerDiameterMillimeters.ToString("F2", CultureInfo.InvariantCulture)} mm";
-        PhysicalHeightTextBlock.Text = $"物理高度：{dimensions.HeightMillimeters.ToString("F2", CultureInfo.InvariantCulture)} mm";
-        PhysicalDimensionStatusTextBlock.Text = string.Empty;
-    }
-
-    public void SetReference2Diameters(RingReference2Diameters? diameters, string? error = null)
-    {
-        Reference2DimensionsTextBlock.Text = diameters is null
-            ? "参考值2：外径 -- mm　内径 -- mm"
-            : $"参考值2：外径 {diameters.OuterDiameterMillimeters.ToString("F2", CultureInfo.InvariantCulture)} mm　内径 {diameters.InnerDiameterMillimeters.ToString("F2", CultureInfo.InvariantCulture)} mm";
-        Reference2StatusTextBlock.Text = diameters is null ? error ?? "参考值2不可用" : string.Empty;
+        RingInnerDiameterTextBlock.Text = diameterMillimeters is double value
+            ? $"圆环内直径：{value.ToString("F2", CultureInfo.InvariantCulture)} mm"
+            : "圆环内直径：-- mm";
+        RingInnerDiameterStatusTextBlock.Text = diameterMillimeters is null
+            ? string.IsNullOrWhiteSpace(error) ? "圆环内直径不可用" : error
+            : string.Empty;
     }
 
     private void DrawDefect(VisionDefectAnnotation defect)

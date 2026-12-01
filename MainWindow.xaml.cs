@@ -2671,8 +2671,8 @@ public partial class MainWindow : Window
                 [defect.Left, defect.Top, defect.Right, defect.Bottom])).ToArray();
         VisionDefectWindow window = _visionDefectWindow ??= new() { Owner = this };
         int resultGeneration = ++_visionDefectResultGeneration;
-        window.ShowResult(imagePath, annotations, physicalDimensionsError: "正在查询圆环内外像素半径...");
-        window.SetReference2Diameters(null, "正在查询圆台顶面中心孔像素半径...");
+        window.ShowResult(imagePath, annotations);
+        window.SetRingInnerDiameter(null, "正在查询圆环内外像素半径...");
         ShowVisionDefectWindow(window);
         UpdateVisionDefectReviewButton();
         _ = UpdateVisionPhysicalDimensionsAsync(window, stopDisplacement, resultGeneration);
@@ -2718,8 +2718,7 @@ public partial class MainWindow : Window
         if (calibration is null)
         {
             string error = RingPhysicalCalibration.LoadError ?? "未加载标定文件。";
-            window.SetPhysicalDimensions(null, error);
-            window.SetReference2Diameters(null, error);
+            window.SetRingInnerDiameter(null, error);
             return;
         }
 
@@ -2733,8 +2732,7 @@ public partial class MainWindow : Window
             Logger.Warn(exception, "视觉停机圆环像素半径查询失败。");
             if (!window.Dispatcher.HasShutdownStarted && resultGeneration == _visionDefectResultGeneration)
             {
-                window.SetPhysicalDimensions(null, $"圆环半径查询失败：{exception.Message}");
-                window.SetReference2Diameters(null, $"圆环半径查询失败：{exception.Message}");
+                window.SetRingInnerDiameter(null, $"圆环半径查询失败：{exception.Message}");
             }
             return;
         }
@@ -2742,48 +2740,30 @@ public partial class MainWindow : Window
         if (window.Dispatcher.HasShutdownStarted || resultGeneration != _visionDefectResultGeneration) return;
         if (radii is null)
         {
-            window.SetPhysicalDimensions(null, "识别程序未返回有效的圆环内外像素半径。");
-            window.SetReference2Diameters(null, "识别程序未返回有效的圆环内外像素半径。");
+            window.SetRingInnerDiameter(null, "识别程序未返回有效的圆环内外像素半径。");
             return;
         }
 
         if (stopDisplacement is null || !double.IsFinite(stopDisplacement.Value))
-            window.SetPhysicalDimensions(null, "停机时的 ECS 位移值无效。");
+        {
+            window.SetRingInnerDiameter(null, "停机时的 ECS 位移值无效。");
+            return;
+        }
         else
         {
             try
             {
-                window.SetPhysicalDimensions(calibration.Calculate(stopDisplacement.Value, radii.InnerRadius, radii.OuterRadius));
+                RingPhysicalDimensions dimensions = calibration.Calculate(stopDisplacement.Value, radii.InnerRadius, radii.OuterRadius);
+                double ringInnerDiameter = RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter(
+                    dimensions,
+                    _viewModel.Setting.VisionRingInnerDiameterCorrectionRatio);
+                window.SetRingInnerDiameter(ringInnerDiameter);
             }
             catch (Exception exception)
             {
                 Logger.Warn(exception, "视觉停机物理尺寸计算失败。");
-                window.SetPhysicalDimensions(null, $"物理尺寸计算失败：{exception.Message}");
+                window.SetRingInnerDiameter(null, $"物理尺寸计算失败：{exception.Message}");
             }
-        }
-
-        if (calibration.Dt is null || calibration.FocalLengthMillimeters is null || calibration.PixelSizeMicrometers is null)
-        {
-            window.SetReference2Diameters(null, "参考值2需要标定文件提供 Dt（mm）、F（mm）和 s（μm）。");
-            return;
-        }
-
-        try
-        {
-            double? holeRadius = await _visionSoftware.GetHoleRadiusAsync();
-            if (window.Dispatcher.HasShutdownStarted || resultGeneration != _visionDefectResultGeneration) return;
-            if (holeRadius is null)
-            {
-                window.SetReference2Diameters(null, "识别程序未返回有效的圆台顶面中心孔像素半径。");
-                return;
-            }
-            window.SetReference2Diameters(calibration.CalculateReference2(holeRadius.Value, radii.InnerRadius, radii.OuterRadius));
-        }
-        catch (Exception exception)
-        {
-            Logger.Warn(exception, "视觉停机参考值2计算失败。");
-            if (!window.Dispatcher.HasShutdownStarted && resultGeneration == _visionDefectResultGeneration)
-                window.SetReference2Diameters(null, $"参考值2计算失败：{exception.Message}");
         }
     }
 

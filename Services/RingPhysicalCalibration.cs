@@ -97,6 +97,16 @@ public sealed class RingPhysicalCalibration
         return new RingPhysicalCalibration(m, d10, alpha, h, dt, focalLengthMillimeters, pixelSizeMicrometers);
     }
 
+    /// <summary>
+    /// 公式1（已知桌面标定参数）分别用内、外像素直径求物理内径和外径，并由内径求高度：
+    /// Dx = px * [2(H-z10)cot(alpha)-D10] / [2mHcot(alpha)-px]；
+    /// zx = z10 + (D10-Dx)/(2cot(alpha))。
+    /// 本类把内外像素半径乘 2 作为 px，alpha 按斜边与水平面的夹角解释。
+    /// </summary>
+    /// <param name="z10">已知 D10 截面到桌面的高度，单位 mm。</param>
+    /// <param name="pixelInnerRadius">识别得到的内圆像素半径，单位 pixel。</param>
+    /// <param name="pixelOuterRadius">识别得到的外圆像素半径，单位 pixel。</param>
+    /// <returns>公式1得到的物理外径、物理内径和由物理内径推得的高度，单位均为 mm。</returns>
     public RingPhysicalDimensions Calculate(double z10, double pixelInnerRadius, double pixelOuterRadius)
     {
         if (!double.IsFinite(z10)) throw new ArgumentOutOfRangeException(nameof(z10), "停机位移不是有效数值。");
@@ -113,6 +123,43 @@ public sealed class RingPhysicalCalibration
         return new RingPhysicalDimensions(outerDiameter, innerDiameter, height);
     }
 
+    /// <summary>
+    /// 理论尺寸计算之后的实机误差修正：按物理外径与物理内径之差乘以无量纲修正因子，计算供界面显示的圆环内直径。
+    /// 此经验修正用于贴合实机运行误差，不属于公式1或公式2的理论标定公式，也不得并入其参数或推导。
+    /// </summary>
+    /// <param name="dimensions">根据停机位移和像素半径计算出的物理尺寸。</param>
+    /// <param name="errorCorrectionFactor">0 到 1 之间的比例系数，乘在内外径差值上；不得作为除数或直径偏移量。</param>
+    /// <returns>按 <c>外径 - (外径 - 内径) * 误差修正因子</c> 得出的毫米值。</returns>
+    public static double CalculateCorrectedRingInnerDiameter(RingPhysicalDimensions dimensions, double errorCorrectionFactor)
+    {
+        ArgumentNullException.ThrowIfNull(dimensions);
+        if (!double.IsFinite(errorCorrectionFactor) || errorCorrectionFactor is < 0d or > 1d)
+            throw new ArgumentOutOfRangeException(nameof(errorCorrectionFactor), "误差修正因子必须是 0 到 1 之间的有限比例值。");
+        if (!double.IsFinite(dimensions.OuterDiameterMillimeters) ||
+            !double.IsFinite(dimensions.InnerDiameterMillimeters) ||
+            dimensions.OuterDiameterMillimeters <= 0d ||
+            dimensions.InnerDiameterMillimeters < 0d ||
+            dimensions.OuterDiameterMillimeters < dimensions.InnerDiameterMillimeters)
+            throw new InvalidDataException("物理外径和内径无效，无法计算修正后的圆环内直径。");
+
+        // 修正因子只作用于内外径差值：它表示需要从外径向内径方向修正的差值比例。
+        double diameterDifference = dimensions.OuterDiameterMillimeters - dimensions.InnerDiameterMillimeters;
+        double correctedInnerDiameter = dimensions.OuterDiameterMillimeters - diameterDifference * errorCorrectionFactor;
+        if (!double.IsFinite(correctedInnerDiameter) || correctedInnerDiameter <= 0d)
+            throw new InvalidDataException("误差修正后的圆环内直径无效。");
+        return correctedInnerDiameter;
+    }
+
+    /// <summary>
+    /// 公式2的直径解：由圆台顶部像素/物理比例 mt、像素焦距 fp 和图像直径 px 求物理直径：
+    /// mt = 2*rHole/Dt，fp = F/s，Dx = px*(Dt-2*c*fp/mt)/(px-2*c*fp)，其中 c=cot(alpha)。
+    /// 设置中的 s 以 μm/pixel 保存，因此代码用 1000*F/s 换算 fp。此方法只实现公式2的直径解；
+    /// 公式2的高度解需要底面像素直径 p2，本类当前没有实现该高度计算。
+    /// </summary>
+    /// <param name="pixelHoleRadius">圆台顶面中心孔像素半径，单位 pixel。</param>
+    /// <param name="pixelInnerRadius">被绘制圆内圆像素半径，单位 pixel。</param>
+    /// <param name="pixelOuterRadius">被绘制圆外圆像素半径，单位 pixel。</param>
+    /// <returns>公式2得到的物理外径和内径，单位 mm；不包含高度。</returns>
     public RingReference2Diameters CalculateReference2(double pixelHoleRadius, double pixelInnerRadius, double pixelOuterRadius)
     {
         if (Dt is null || FocalLengthMillimeters is null || PixelSizeMicrometers is null)
@@ -150,6 +197,7 @@ public sealed class RingPhysicalCalibration
         return diameter;
     }
 
+    // 公式1的单一直径求解。m 为桌面像素/物理比例（pixel/mm），px 为待求圆像素直径。
     private double CalculateDiameter(double z10, double pixelDiameter)
     {
         double diameterFactor = 2d * (H - z10) * CotAlpha - D10;

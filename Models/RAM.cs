@@ -210,6 +210,11 @@ namespace TensileNeW.Models
             SettingModel.AnnotationName ??= string.Empty;
             SettingModel.AnnotationContent ??= string.Empty;
             SettingModel.VisionDeviceIp ??= "127.0.0.1";
+            if (!double.IsFinite(SettingModel.VisionRingInnerDiameterCorrectionRatio) ||
+                SettingModel.VisionRingInnerDiameterCorrectionRatio is < 0d or > 1d)
+            {
+                SettingModel.VisionRingInnerDiameterCorrectionRatio = SettingModel.DefaultVisionRingInnerDiameterCorrectionRatio;
+            }
             if (SettingModel.VisionDevicePort is < 1 or > 65535)
             {
                 SettingModel.VisionDevicePort = 5000;
