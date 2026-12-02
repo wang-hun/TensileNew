@@ -6,7 +6,7 @@
         Title="视觉缺陷结果"
         Width="760"
         Height="560"
-        MinWidth="420"
+        MinWidth="600"
         MinHeight="300"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
@@ -27,9 +27,14 @@
         <Button Grid.Column="2" Width="32" Height="32" Padding="0" Background="Transparent" BorderBrush="Transparent" Click="Close_Click" ToolTip="关闭" shell:WindowChrome.IsHitTestVisibleInChrome="True"><iconPacks:PackIconMaterial Kind="Close" Width="15" Height="15" Foreground="{DynamicResource AppNavForegroundBrush}" /></Button>
       </Grid>
       <Grid Grid.Row="1" MinHeight="42" Background="{DynamicResource AppHeaderBackgroundBrush}" Margin="0,0,0,1">
-        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-        <TextBlock x:Name="RingInnerDiameterTextBlock" Grid.Row="0" Text="圆环内直径：-- mm" Foreground="{DynamicResource AppNavForegroundBrush}" VerticalAlignment="Center" Margin="12,4" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-        <TextBlock x:Name="RingInnerDiameterStatusTextBlock" Grid.Row="1" Text="" Foreground="#FFFFC107" Margin="12,0,12,4" FontSize="12" TextWrapping="Wrap" />
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="1.25*" />
+          <ColumnDefinition Width="1.25*" />
+          <ColumnDefinition Width="1*" />
+        </Grid.ColumnDefinitions>
+        <TextBlock x:Name="RingInnerDiameterTextBlock" Grid.Column="0" Text="圆环内直径：-- mm" Foreground="{DynamicResource AppNavForegroundBrush}" VerticalAlignment="Center" Margin="12,4" FontSize="13" FontWeight="SemiBold" TextWrapping="NoWrap" />
+        <TextBlock x:Name="RingOuterDiameterTextBlock" Grid.Column="1" Text="圆环外直径：-- mm" Foreground="{DynamicResource AppNavForegroundBrush}" VerticalAlignment="Center" Margin="12,4" FontSize="13" FontWeight="SemiBold" TextWrapping="NoWrap" />
+        <TextBlock x:Name="RingDisplayedThicknessTextBlock" Grid.Column="2" Text="厚度：-- mm" Foreground="{DynamicResource AppNavForegroundBrush}" VerticalAlignment="Center" Margin="12,4" FontSize="13" FontWeight="SemiBold" TextWrapping="NoWrap" />
       </Grid>
       <Grid x:Name="ImageViewport" Grid.Row="2" Background="Black" ClipToBounds="True">
         <Canvas x:Name="ImageCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" RenderTransformOrigin="0,0" />

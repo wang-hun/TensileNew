@@ -43,6 +43,8 @@
 
 - **壁厚修正（独立于理论公式1/2）。** 当前缺陷窗先按公式1得到物理外径 `Do` 和内径 `Di`，圆环单侧壁厚定义为 `t=(Do-Di)/2`。配置因子 `k=VisionRingInnerDiameterCorrectionThicknessMultiplier` 是壁厚倍数，显示公式为 `Ddisplay=Do-t*k`；默认 `0.5` 表示扣除半个壁厚，范围 `0–2`。该修正不参与公式1/2的推导；运算由 `RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter()` 承担，UI 只传入理论尺寸与配置值。
 
+- **缺陷窗尺寸组合计算。** 原始公式1尺寸及内径修正保持原样。`RingPhysicalCalibration.CalculateDefectWindowMeasurements()` 复用原始尺寸得到基础厚度 `t`，再以原始停机位移加 `t` 按公式1计算参考值2。显示内径为 `(修正后原内径 + 参考值2内径 + 参考值2厚度) / 2`；显示外径为该显示内径加 `1.8*t`；最终显示的“厚度”为 `(显示外径 - 显示内径) / 2`。弹窗只显示这三个最终结果：圆环内直径、圆环外直径、厚度；参考值2和基础厚度仅为中间计算量，不显示。主窗口只传入已取得的位移、原始尺寸、修正后原内径及像素半径，不重新读取 PLC 位移；`CalculateReference2()` 公式2结果不用于此显示。
+
 ## 网络探测主流程（跨层）
 
 UI 入口和重试实现在 `../MainWindow/MainWindow.Network.cs`：`RunNetworkProbeAndReconnectAsync()`、`TryConnectWithRetriesAsync()`。探测前暂停 `DataAqc.AutoReconnectSuspended`，结束时 `finally` 恢复；主进程独占 PLC TCP 连接。提权进程、单次 `netsh` 和单次连接均须有超时；候选 IP 保持多次有限重试及约 1 秒间隔。

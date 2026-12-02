@@ -38,6 +38,7 @@ public partial class VisionDefectWindow : Window
     public void ShowResult(string imagePath, IReadOnlyList<VisionDefectAnnotation>? defects = null)
     {
         ImageCanvas.Children.Clear();
+        SetRingMeasurements(null, null, null);
         if (!File.Exists(imagePath))
         {
             EmptyTextBlock.Visibility = Visibility.Visible;
@@ -83,15 +84,25 @@ public partial class VisionDefectWindow : Window
         Dispatcher.BeginInvoke(_imageViewport.Reset);
     }
 
-    public void SetRingInnerDiameter(double? diameterMillimeters, string? error = null)
+    public void SetRingInnerDiameter(double? diameterMillimeters)
     {
-        RingInnerDiameterTextBlock.Text = diameterMillimeters is double value
-            ? $"圆环内直径：{value.ToString("F2", CultureInfo.InvariantCulture)} mm"
-            : "圆环内直径：-- mm";
-        RingInnerDiameterStatusTextBlock.Text = diameterMillimeters is null
-            ? string.IsNullOrWhiteSpace(error) ? "圆环内直径不可用" : error
-            : string.Empty;
+        RingInnerDiameterTextBlock.Text = $"圆环内直径：{FormatMillimeters(diameterMillimeters)} mm";
     }
+
+    public void SetRingMeasurements(
+        double? innerDiameterMillimeters,
+        double? outerDiameterMillimeters,
+        double? displayedThicknessMillimeters)
+    {
+        SetRingInnerDiameter(innerDiameterMillimeters);
+        RingOuterDiameterTextBlock.Text = $"圆环外直径：{FormatMillimeters(outerDiameterMillimeters)} mm";
+        RingDisplayedThicknessTextBlock.Text = $"厚度：{FormatMillimeters(displayedThicknessMillimeters)} mm";
+    }
+
+    private static string FormatMillimeters(double? value) =>
+        value is double number && double.IsFinite(number)
+            ? number.ToString("F2", CultureInfo.InvariantCulture)
+            : "--";
 
     private void DrawDefect(VisionDefectAnnotation defect)
     {

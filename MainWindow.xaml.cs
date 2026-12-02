@@ -2672,7 +2672,7 @@ public partial class MainWindow : Window
         VisionDefectWindow window = _visionDefectWindow ??= new() { Owner = this };
         int resultGeneration = ++_visionDefectResultGeneration;
         window.ShowResult(imagePath, annotations);
-        window.SetRingInnerDiameter(null, "正在查询圆环内外像素半径...");
+        window.SetRingInnerDiameter(null);
         ShowVisionDefectWindow(window);
         UpdateVisionDefectReviewButton();
         _ = UpdateVisionPhysicalDimensionsAsync(window, stopDisplacement, resultGeneration);
@@ -2717,8 +2717,7 @@ public partial class MainWindow : Window
         RingPhysicalCalibration? calibration = RingPhysicalCalibration.Current;
         if (calibration is null)
         {
-            string error = RingPhysicalCalibration.LoadError ?? "未加载标定文件。";
-            window.SetRingInnerDiameter(null, error);
+            window.SetRingInnerDiameter(null);
             return;
         }
 
@@ -2732,7 +2731,7 @@ public partial class MainWindow : Window
             Logger.Warn(exception, "视觉停机圆环像素半径查询失败。");
             if (!window.Dispatcher.HasShutdownStarted && resultGeneration == _visionDefectResultGeneration)
             {
-                window.SetRingInnerDiameter(null, $"圆环半径查询失败：{exception.Message}");
+                window.SetRingInnerDiameter(null);
             }
             return;
         }
@@ -2740,13 +2739,13 @@ public partial class MainWindow : Window
         if (window.Dispatcher.HasShutdownStarted || resultGeneration != _visionDefectResultGeneration) return;
         if (radii is null)
         {
-            window.SetRingInnerDiameter(null, "识别程序未返回有效的圆环内外像素半径。");
+            window.SetRingInnerDiameter(null);
             return;
         }
 
         if (stopDisplacement is null || !double.IsFinite(stopDisplacement.Value))
         {
-            window.SetRingInnerDiameter(null, "停机时的 ECS 位移值无效。");
+            window.SetRingInnerDiameter(null);
             return;
         }
         else
@@ -2754,15 +2753,24 @@ public partial class MainWindow : Window
             try
             {
                 RingPhysicalDimensions dimensions = calibration.Calculate(stopDisplacement.Value, radii.InnerRadius, radii.OuterRadius);
-                double ringInnerDiameter = RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter(
+                double correctedRingInnerDiameter = RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter(
                     dimensions,
                     _viewModel.Setting.VisionRingInnerDiameterCorrectionThicknessMultiplier);
-                window.SetRingInnerDiameter(ringInnerDiameter);
+                RingDefectWindowMeasurements measurements = calibration.CalculateDefectWindowMeasurements(
+                    stopDisplacement.Value,
+                    dimensions,
+                    correctedRingInnerDiameter,
+                    radii.InnerRadius,
+                    radii.OuterRadius);
+                window.SetRingMeasurements(
+                    measurements.DisplayedInnerDiameterMillimeters,
+                    measurements.OuterDiameterMillimeters,
+                    measurements.DisplayedThicknessMillimeters);
             }
             catch (Exception exception)
             {
                 Logger.Warn(exception, "视觉停机物理尺寸计算失败。");
-                window.SetRingInnerDiameter(null, $"物理尺寸计算失败：{exception.Message}");
+                window.SetRingInnerDiameter(null);
             }
         }
     }

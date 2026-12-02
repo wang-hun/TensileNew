@@ -11,6 +11,13 @@ public sealed record RingPixelRadii(double InnerRadius, double OuterRadius);
 
 public sealed record RingPhysicalDimensions(double OuterDiameterMillimeters, double InnerDiameterMillimeters, double HeightMillimeters);
 public sealed record RingReference2Diameters(double OuterDiameterMillimeters, double InnerDiameterMillimeters);
+public sealed record RingPhysicalReference(double OuterDiameterMillimeters, double InnerDiameterMillimeters, double ThicknessMillimeters);
+public sealed record RingDefectWindowMeasurements(
+    double ExistingThicknessMillimeters,
+    RingPhysicalReference? Reference2,
+    double DisplayedInnerDiameterMillimeters,
+    double? OuterDiameterMillimeters,
+    double? DisplayedThicknessMillimeters);
 
 public sealed class RingPhysicalCalibration
 {
@@ -121,6 +128,81 @@ public sealed class RingPhysicalCalibration
         if (!double.IsFinite(height))
             throw new InvalidDataException("计算得到的物理尺寸无效，请检查停机位移、像素半径及标定参数。");
         return new RingPhysicalDimensions(outerDiameter, innerDiameter, height);
+    }
+
+    /// <summary>
+    /// Reuses the original formula-1 dimensions to calculate the existing wall thickness,
+    /// then calculates reference 2 using the same original displacement plus that thickness.
+    /// The displayed inner diameter is the mean of the corrected inner diameter and
+    /// reference-2 inner diameter plus reference-2 thickness. The displayed outer diameter
+    /// adds 1.8 times the original thickness to that mean. The UI thickness is half the
+    /// difference between the displayed outer and inner diameters.
+    /// </summary>
+    public RingDefectWindowMeasurements CalculateDefectWindowMeasurements(
+        double originalZ10,
+        RingPhysicalDimensions originalDimensions,
+        double correctedInnerDiameter,
+        double pixelInnerRadius,
+        double pixelOuterRadius)
+    {
+        ArgumentNullException.ThrowIfNull(originalDimensions);
+        if (!double.IsFinite(originalZ10))
+            throw new ArgumentOutOfRangeException(nameof(originalZ10), "停机位移不是有效数值。");
+        if (!double.IsFinite(correctedInnerDiameter) || correctedInnerDiameter <= 0d)
+            throw new ArgumentOutOfRangeException(nameof(correctedInnerDiameter), "修正后的圆环内直径不是有效数值。");
+
+        double existingThickness = CalculateWallThickness(originalDimensions);
+        RingPhysicalReference? reference2 = null;
+        double displayedInnerDiameter = correctedInnerDiameter;
+        double? outerDiameter = null;
+        double? displayedThickness = null;
+
+        try
+        {
+            RingPhysicalDimensions reference2Dimensions = Calculate(
+                originalZ10 + existingThickness,
+                pixelInnerRadius,
+                pixelOuterRadius);
+            double reference2Thickness = CalculateWallThickness(reference2Dimensions);
+            reference2 = new RingPhysicalReference(
+                reference2Dimensions.OuterDiameterMillimeters,
+                reference2Dimensions.InnerDiameterMillimeters,
+                reference2Thickness);
+
+            double x = reference2.InnerDiameterMillimeters + reference2.ThicknessMillimeters;
+            displayedInnerDiameter = (correctedInnerDiameter + x) / 2d;
+            outerDiameter = displayedInnerDiameter + 1.8d * existingThickness;
+            displayedThickness = (outerDiameter.Value - displayedInnerDiameter) / 2d;
+            if (!double.IsFinite(displayedInnerDiameter) || displayedInnerDiameter <= 0d ||
+                !double.IsFinite(outerDiameter.Value) || outerDiameter.Value <= 0d ||
+                !double.IsFinite(displayedThickness.Value) || displayedThickness.Value < 0d)
+                throw new InvalidDataException("根据参考值2计算得到的显示直径无效。");
+        }
+        catch (Exception exception)
+        {
+            Logger.Warn(exception, "公式1参考值2计算失败。");
+            reference2 = null;
+            displayedInnerDiameter = correctedInnerDiameter;
+            outerDiameter = null;
+            displayedThickness = null;
+        }
+
+        return new RingDefectWindowMeasurements(existingThickness, reference2, displayedInnerDiameter, outerDiameter, displayedThickness);
+    }
+
+    private static double CalculateWallThickness(RingPhysicalDimensions dimensions)
+    {
+        if (!double.IsFinite(dimensions.OuterDiameterMillimeters) ||
+            !double.IsFinite(dimensions.InnerDiameterMillimeters) ||
+            dimensions.OuterDiameterMillimeters <= 0d ||
+            dimensions.InnerDiameterMillimeters < 0d ||
+            dimensions.OuterDiameterMillimeters < dimensions.InnerDiameterMillimeters)
+            throw new InvalidDataException("物理外径和内径无效，无法计算圆环厚度。");
+
+        double thickness = (dimensions.OuterDiameterMillimeters - dimensions.InnerDiameterMillimeters) / 2d;
+        if (!double.IsFinite(thickness))
+            throw new InvalidDataException("计算得到的圆环厚度无效。");
+        return thickness;
     }
 
     /// <summary>
