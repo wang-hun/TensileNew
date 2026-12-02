@@ -4,7 +4,7 @@
 
 | 流程 | 文件 | 类 / 函数 | 修改边界 |
 |---|---|---|---|
-| 配置读写 | `RAM.cs`、`SettingModel.cs` | `RAM.Init()`、配置保存入口、`SettingModel` | 新字段兼容旧 `Setting.json` 和空值；缺陷窗修正比例 `VisionRingInnerDiameterCorrectionRatio` 是乘在外径与内径之差上的无量纲系数，严格公式为 `outer - (outer - inner) * ratio`，不得作为除数或加减直径偏移量；默认 0.25，允许 0–1；不将权限 / 试用状态混入用户设置 |
+| 配置读写 | `RAM.cs`、`SettingModel.cs` | `RAM.Init()`、配置保存入口、`SettingModel` | 新字段兼容旧 `Setting.json` 和空值；缺陷窗字段 `VisionRingInnerDiameterCorrectionThicknessMultiplier` 是单侧壁厚倍数，`t=(outer-inner)/2`，公式为 `outer-t*multiplier`；默认 `0.5` 表示扣除半个壁厚，范围 0–2；不得作为除数或直径偏移量；不将权限 / 试用状态混入用户设置 |
 | PLC 变量及采集 | `DataAqc.cs` | `InitVariables()`、`TryConnect()`、`Refresh()`、`StartConsumers()`、`ApplyBatchOnUiThread()`、`Enqueue()` | 真实 PLC 采样主链；不得在循环里加入非采集逻辑 |
 | PLC 快照和试验点 | `PLCVariable.cs`、`Loadmodel.cs` 及相关模型 | 属性与数据映射 | 维护寄存器地址、类型及五列原始数据语义 |
 | 配方 | `RecipeModel.cs` 及配方模型 | 模型属性 / 序列化 | 写 PLC 的协调逻辑位于 `MainViewModel` |

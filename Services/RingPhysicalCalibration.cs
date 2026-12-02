@@ -124,17 +124,18 @@ public sealed class RingPhysicalCalibration
     }
 
     /// <summary>
-    /// 理论尺寸计算之后的实机误差修正：按物理外径与物理内径之差乘以无量纲修正因子，计算供界面显示的圆环内直径。
-    /// 此经验修正用于贴合实机运行误差，不属于公式1或公式2的理论标定公式，也不得并入其参数或推导。
+    /// 理论尺寸计算之后按圆环壁厚计算供界面显示的修正直径。壁厚 t=(Do-Di)/2，Ddisplay=Do-t*k。
+    /// k 是以单侧壁厚为单位的倍数；旧式差值比例 r 与新式厚度倍数 k 的关系为 k=2r，迁移时保持计算结果不变。
+    /// 此修正独立于公式1或公式2的理论标定公式，不得并入其参数或推导。
     /// </summary>
     /// <param name="dimensions">根据停机位移和像素半径计算出的物理尺寸。</param>
-    /// <param name="errorCorrectionFactor">0 到 1 之间的比例系数，乘在内外径差值上；不得作为除数或直径偏移量。</param>
-    /// <returns>按 <c>外径 - (外径 - 内径) * 误差修正因子</c> 得出的毫米值。</returns>
-    public static double CalculateCorrectedRingInnerDiameter(RingPhysicalDimensions dimensions, double errorCorrectionFactor)
+    /// <param name="thicknessMultiplier">0 到 2 之间的壁厚倍数；默认 0.5 表示减去半个壁厚。不得作为除数或直径偏移量。</param>
+    /// <returns>按 <c>Do - t * thicknessMultiplier</c>，其中 <c>t=(Do-Di)/2</c>，得出的毫米值。</returns>
+    public static double CalculateCorrectedRingInnerDiameter(RingPhysicalDimensions dimensions, double thicknessMultiplier)
     {
         ArgumentNullException.ThrowIfNull(dimensions);
-        if (!double.IsFinite(errorCorrectionFactor) || errorCorrectionFactor is < 0d or > 1d)
-            throw new ArgumentOutOfRangeException(nameof(errorCorrectionFactor), "误差修正因子必须是 0 到 1 之间的有限比例值。");
+        if (!double.IsFinite(thicknessMultiplier) || thicknessMultiplier is < 0d or > 2d)
+            throw new ArgumentOutOfRangeException(nameof(thicknessMultiplier), "壁厚倍数必须是 0 到 2 之间的有限数值。");
         if (!double.IsFinite(dimensions.OuterDiameterMillimeters) ||
             !double.IsFinite(dimensions.InnerDiameterMillimeters) ||
             dimensions.OuterDiameterMillimeters <= 0d ||
@@ -142,9 +143,8 @@ public sealed class RingPhysicalCalibration
             dimensions.OuterDiameterMillimeters < dimensions.InnerDiameterMillimeters)
             throw new InvalidDataException("物理外径和内径无效，无法计算修正后的圆环内直径。");
 
-        // 修正因子只作用于内外径差值：它表示需要从外径向内径方向修正的差值比例。
-        double diameterDifference = dimensions.OuterDiameterMillimeters - dimensions.InnerDiameterMillimeters;
-        double correctedInnerDiameter = dimensions.OuterDiameterMillimeters - diameterDifference * errorCorrectionFactor;
+        double wallThickness = (dimensions.OuterDiameterMillimeters - dimensions.InnerDiameterMillimeters) / 2d;
+        double correctedInnerDiameter = dimensions.OuterDiameterMillimeters - wallThickness * thicknessMultiplier;
         if (!double.IsFinite(correctedInnerDiameter) || correctedInnerDiameter <= 0d)
             throw new InvalidDataException("误差修正后的圆环内直径无效。");
         return correctedInnerDiameter;

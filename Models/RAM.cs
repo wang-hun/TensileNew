@@ -133,6 +133,7 @@ namespace TensileNeW.Models
 
             return upgraded ? root.ToString(Formatting.Indented) : json;
         }
+
         private static IEnumerable<JObject> EnumerateRecipeObjects(JToken token)
         {
             if (token is JObject recipe)
@@ -210,10 +211,10 @@ namespace TensileNeW.Models
             SettingModel.AnnotationName ??= string.Empty;
             SettingModel.AnnotationContent ??= string.Empty;
             SettingModel.VisionDeviceIp ??= "127.0.0.1";
-            if (!double.IsFinite(SettingModel.VisionRingInnerDiameterCorrectionRatio) ||
-                SettingModel.VisionRingInnerDiameterCorrectionRatio is < 0d or > 1d)
+            if (!double.IsFinite(SettingModel.VisionRingInnerDiameterCorrectionThicknessMultiplier) ||
+                SettingModel.VisionRingInnerDiameterCorrectionThicknessMultiplier is < 0d or > 2d)
             {
-                SettingModel.VisionRingInnerDiameterCorrectionRatio = SettingModel.DefaultVisionRingInnerDiameterCorrectionRatio;
+                SettingModel.VisionRingInnerDiameterCorrectionThicknessMultiplier = SettingModel.DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier;
             }
             if (SettingModel.VisionDevicePort is < 1 or > 65535)
             {

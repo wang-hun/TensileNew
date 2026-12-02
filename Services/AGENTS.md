@@ -12,13 +12,13 @@
 | 报告 | `TestReportService.cs` / `TestReportService` | 报告文档生成 | 算法整合导出不得替换报告原始曲线截图 |
 | 新视觉图片保存 | `VisionImageSaveQueue.cs` / `VisionImageSaveQueue` | 专属 worker 串行 BMP 编码与落盘 | 保存使用独立于 UI 的最新采集帧快照和有界异步队列；连续保存通过异步背压等待队列空位，不丢弃已触发图像；检测时附加覆盖固定 BMP；不在 UI 线程编码 / 写盘 |
 | 识别软件通信 | `VisionSoftwareService.cs`、`VisionCrackReaction.cs` | TCP 状态机、start/check/radius/hole/end 请求、缺陷停机响应及圆环检测 HTTP 调用 | 按 `vision/联机协议.md` 收发 UTF-8 行协议；`check` 必须附带配置的固定 BMP 绝对路径，逐条等待 `skip`/`stop`/`error`；半径接口串行独立发起 `radius` 和 `hole <路径>`，`hole` 同时解析顶面中心孔半径及原图像素圆心；圆环调试按拍照间隔覆盖固定 BMP 后调用 `/api/detect/path`，以浮点解析 `circle.cx/cy` 与响应图像尺寸；stop 坐标解析后先确认 PLC 停止成功，再显示缺陷窗体 |
-| 物理尺寸标定 | `RingPhysicalCalibration.cs` / `RingPhysicalCalibration` | 启动加载、参数验证、公式1/2理论计算、实机误差修正 | 标定 JSON 从运行目录读取；调试附加时从控制台流程弹出原生文件选择窗口，不要求输入路径；无效文件提示并允许重选，取消本次不加载旧文件；公式1/2、变量、求得量及当前实现边界见下文“圆台尺寸公式与实机误差修正”；缺失、格式错误或计算失败不阻断停机和缺陷窗口 |
+| 物理尺寸标定 | `RingPhysicalCalibration.cs` / `RingPhysicalCalibration` | 启动加载、参数验证、公式1/2理论计算、壁厚修正 | 标定 JSON 从运行目录读取；调试附加时从控制台流程弹出原生文件选择窗口，不要求输入路径；无效文件提示并允许重选，取消本次不加载旧文件；公式1/2、变量、求得量及当前实现边界见下文“圆台尺寸公式与壁厚修正”；缺失、格式错误或计算失败不阻断停机和缺陷窗口 |
 | 外置识别程序宿主 | `RingInspectHostService.cs` / `RingInspectHostService` | 启动、就绪握手、展示 / 退出 | 仅新视觉启用时创建隐藏的引导 HWND，并只传可选 `--host-hwnd`；识别端在首次显示前改为子窗口，随后按原 Loaded 流程读取自身配置并启动既有服务；就绪消息确认后 ECS 才启动既有连接；不传启动配置或 TCP 端口，不复制协议或检测逻辑；无参数双击行为保持原样；缺失仅日志与现有弹窗；标题 / 图标 / 替代栏归 `RingInspectHostWindow` 管理 |
 | 位移重采样 | `DisplacementResamplingService.cs` / `DisplacementResamplingService` | `SaveResampledDataToFile()` | 步长=速度/20，解析失败回退 0.05mm；覆盖外侧整间隔边界并线性外推；保存前快照，后台生成 |
 | 离线算法验证 | `DebugAlgorithmExcelService.cs` | 读取首表、复用重采样导出 | 仅 PIN 隐藏入口，不读写实时队列 |
 | 说明书缓存 | `ManualDocumentService.cs` | 导航、格式判断、XPS 缓存 / 转换 | Word/PPT 权威缓存 `%LocalAppData%\ECS\manual-cache`；保持单文件发布路径兼容 |
 
-## 圆台尺寸公式与实机误差修正
+## 圆台尺寸公式与壁厚修正
 
 公式1/公式2用于区分两套理论标定模型。公式2图中的“解法1/解法2”不是 `RingPhysicalCalibration` 的方法编号：解法1求物理直径 `Dx`，解法2求圆面距桌面高度 `zx`；代码中的计算入口按实际名称称为 `Calculate()` 和 `CalculateReference2()`。
 
@@ -41,7 +41,7 @@
 
   **公式2解法1（求物理直径）**使用 `rHole`、标定 `Dt/F/s` 和待求圆像素直径 `px`，由第一式得到 `Dx`。**公式2解法2（求圆面距桌面高度）**使用圆台底面像素直径 `p2` 和待求圆像素直径 `px`，由第二式得到 `zx`；同组第三式可由已知量反求光心至桌面高度 `H`。代码入口 `CalculateReference2()` 只实现解法1，分别求物理外径、内径并返回 `RingReference2Diameters`；不使用停机位移，也不求高度。公式2的 `zx`、`H` 两式需要底面像素直径 `p2`，当前类没有实现，不能将其描述为已计算结果。
 
-- **实机误差修正（独立于理论公式1/2）。** 当前缺陷窗先按公式1得到物理外径 `Do` 和内径 `Di`，再应用配置因子 `k=VisionRingInnerDiameterCorrectionRatio` 显示：`Ddisplay = Do - (Do - Di)*k`。`k` 是针对实机运行误差的经验修正比例，只作用于内外径差值；它不是镜头/圆台理论标定参数，不参与公式1或公式2的推导，也不应混入两套理论公式。默认 `0.25`，有效范围 `0–1`。该运算由 `RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter()` 承担，UI 只传入理论尺寸与配置值。
+- **壁厚修正（独立于理论公式1/2）。** 当前缺陷窗先按公式1得到物理外径 `Do` 和内径 `Di`，圆环单侧壁厚定义为 `t=(Do-Di)/2`。配置因子 `k=VisionRingInnerDiameterCorrectionThicknessMultiplier` 是壁厚倍数，显示公式为 `Ddisplay=Do-t*k`；默认 `0.5` 表示扣除半个壁厚，范围 `0–2`。该修正不参与公式1/2的推导；运算由 `RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter()` 承担，UI 只传入理论尺寸与配置值。
 
 ## 网络探测主流程（跨层）
 

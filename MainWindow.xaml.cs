@@ -2756,7 +2756,7 @@ public partial class MainWindow : Window
                 RingPhysicalDimensions dimensions = calibration.Calculate(stopDisplacement.Value, radii.InnerRadius, radii.OuterRadius);
                 double ringInnerDiameter = RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter(
                     dimensions,
-                    _viewModel.Setting.VisionRingInnerDiameterCorrectionRatio);
+                    _viewModel.Setting.VisionRingInnerDiameterCorrectionThicknessMultiplier);
                 window.SetRingInnerDiameter(ringInnerDiameter);
             }
             catch (Exception exception)

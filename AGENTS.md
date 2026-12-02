@@ -437,7 +437,7 @@ dotnet build .\TensileNeW.csproj
 - 识别软件 TCP 使用换行分隔的 `start`、`end`、`continue`、`stop`。发送状态必须避免重复 start/end；连接和识别异常只记日志及气泡提示，不阻断设备试验。连续保存的帧额外覆盖固定 BMP，并记录识别超时。
 - 新视觉设置中的“实时显示圆心”是独立调试链路：不依赖“连续保存”按钮，启用后按已配置拍照间隔把最新相机帧原子覆盖到识别软件固定 BMP，逐条发送 `hole <路径>` 并等待回复。圆心按原图像素坐标保存在相机预览的图像画布中，十字必须与图片共用缩放和平移变换；关闭选项时停止独立计时器并清除标记，不得顺带停止实时采集或用户启动的连续保存。
 - 缺陷标注窗体只负责显示调用方提供的 BMP 与像素坐标标注；当前 TCP `stop` 消息不含检测框，不能据此伪造标注。调用方通过 `VisionDefectWindow.ShowResult(imagePath, annotations)` 提供结果；该契约不依赖具体检测 SDK。
-- 缺陷结果窗体尺寸区只显示“圆环内直径”。理论模型公式1/公式2、公式2解法1（求物理直径）/解法2（求圆面距桌面高度），以及各自求得量见 `Services/AGENTS.md`“圆台尺寸公式与实机误差修正”；代码方法使用实际名称 `Calculate()` / `CalculateReference2()`。当前 UI 调用 `RingPhysicalCalibration.Calculate()`（公式1）求物理内外径后，调用 `CalculateCorrectedRingInnerDiameter()` 应用实机误差修正。修正式 `Ddisplay = Do - (Do - Di) * k` 中 `k` 对应 `SettingModel.VisionRingInnerDiameterCorrectionRatio`，是贴合实机运行误差的经验比例，仅乘于物理内外径差值，不属于公式1/公式2的理论标定方程，不是除数或直径偏移量；默认 0.25、范围 0–1，随 `Setting.json` 读写。不得在 UI / 调用方重复实现修正运算。不显示原物理外径、内径、高度或参考值2。缺少标定、像素半径、有效停机位移或计算失败时只报告新值不可用，不影响停机和缺陷展示。
+- 缺陷结果窗体尺寸区只显示“圆环内直径”。理论模型公式1/公式2、公式2解法1（求物理直径）/解法2（求圆面距桌面高度），以及各自求得量见 `Services/AGENTS.md`“圆台尺寸公式与壁厚修正”；代码方法使用实际名称 `Calculate()` / `CalculateReference2()`。当前 UI 调用 `RingPhysicalCalibration.Calculate()`（公式1）求物理内外径后，调用 `CalculateCorrectedRingInnerDiameter()` 修正。壁厚 `t=(Do-Di)/2`，修正式 `Ddisplay=Do-t*k` 中 `k` 对应 `SettingModel.VisionRingInnerDiameterCorrectionThicknessMultiplier`，表示壁厚倍数；默认 `0.5` 表示扣除半个壁厚，范围 0–2。该修正不属于公式1/公式2的理论标定方程，不是除数或直径偏移量。不得在 UI / 调用方重复实现修正运算。不显示原物理外径、内径、高度或参考值2。缺少标定、像素半径、有效停机位移或计算失败时只报告新值不可用，不影响停机和缺陷展示。
 二段速状态机实现细则：
 
 - 二段速确认必须使用产品现有 WPF 弹窗风格，不得调用 `System.Windows.MessageBox`，按钮文案固定使用中文“是/否”；编辑窗口的校验错误也必须在产品窗口内显示，不得弹系统英文提示。
