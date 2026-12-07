@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using TensileNeW.Models;
 using TensileNeW.Services;
 
 namespace TensileNeW.Controls;
@@ -31,8 +32,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private bool _parametersEdited;
     private bool _parameterSettingsInitialized;
     private bool _autoSetParameters;
-    private double _automaticExposure = 30000;
-    private double _automaticGain = 16;
+    private double _automaticExposure = SettingModel.DefaultVisionCameraExposure;
+    private double _automaticGain = SettingModel.DefaultVisionCameraGain;
     private bool _isRefreshingDevices;
     private readonly VisionImageSaveQueue _imageSaveQueue = new();
     private string? _saveQueueFailure;
@@ -94,8 +95,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _preferences = preferences;
         _savePreferences = savePreferences;
         _autoSetParameters = autoSetParameters;
-        _automaticExposure = double.IsFinite(exposure) ? exposure : 30000;
-        _automaticGain = double.IsFinite(gain) ? gain : 16;
+        _automaticExposure = double.IsFinite(exposure) ? exposure : SettingModel.DefaultVisionCameraExposure;
+        _automaticGain = double.IsFinite(gain) ? gain : SettingModel.DefaultVisionCameraGain;
         _saveParameterSettings = saveParameterSettings;
         ExposureTextBox.Text = _automaticExposure.ToString("0.###", CultureInfo.InvariantCulture);
         GainTextBox.Text = _automaticGain.ToString("0.###", CultureInfo.InvariantCulture);
@@ -106,7 +107,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             : preferences.SavePath;
         double intervalSeconds = double.IsFinite(preferences.SaveIntervalSeconds) && preferences.SaveIntervalSeconds > 0
             ? preferences.SaveIntervalSeconds
-            : 1;
+            : SettingModel.DefaultVisionCameraSaveIntervalSeconds;
         IntervalTextBox.Text = intervalSeconds.ToString("0.################", CultureInfo.InvariantCulture);
         _service.FrameArrived += Service_FrameArrived;
         _service.CaptureFailed += Service_CaptureFailed;

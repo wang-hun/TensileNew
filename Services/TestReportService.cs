@@ -1,7 +1,9 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Resources;
+using NLog;
 using NPOI.OpenXmlFormats.Wordprocessing;
 using NPOI.Util;
 using NPOI.WP.UserModel;
@@ -12,6 +14,7 @@ namespace TensileNeW.Services;
 
 public static class TestReportService
 {
+    private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
     private const ulong A4WidthTwips = 11906;
     private const ulong A4HeightTwips = 16838;
     private const ulong PageHorizontalMarginTwips = 900;
@@ -31,7 +34,10 @@ public static class TestReportService
         string materialFailureDisplacement,
         RecipeModel? recipe,
         string annotationName,
-        string annotationContent)
+        string annotationContent,
+        RingDefectWindowMeasurements? defectMeasurements = null,
+        string? cameraImagePath = null,
+        IReadOnlyList<VisionDefectAnnotation>? defectAnnotations = null)
     {
         using var document = new XWPFDocument();
         ConfigurePage(document);
@@ -46,11 +52,31 @@ public static class TestReportService
             ParagraphAlignment.CENTER);
 
         AddPictureParagraph(document, imagePath, maxWidth: 470, maxHeight: 285, ParagraphAlignment.CENTER);
+        if (!string.IsNullOrWhiteSpace(cameraImagePath) && File.Exists(cameraImagePath))
+        {
+            try
+            {
+                AddAnnotatedCameraPictureParagraph(
+                    document,
+                    cameraImagePath,
+                    defectAnnotations,
+                    maxWidth: 470,
+                    maxHeight: 285,
+                    ParagraphAlignment.CENTER);
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn(exception, "试验报告相机图片无法读取，已跳过该图片。");
+            }
+        }
 
         AddParagraph(document, "试验结果", 14, bold: true, indentationLeft: ReportBodyIndentTwips);
         AddParagraph(document, $"最大拉伸力：{WithUnit(maxForce, "KN")}", 12, indentationLeft: ReportBodyIndentTwips);
         AddParagraph(document, $"有效拉伸位移：{WithUnit(validDistance, "mm")}", 12, indentationLeft: ReportBodyIndentTwips);
         AddParagraph(document, $"材料失效位移：{WithUnit(materialFailureDisplacement, "mm")}", 12, indentationLeft: ReportBodyIndentTwips);
+        AddParagraph(document, $"圆环内直径：{WithUnit(FormatMillimeters(defectMeasurements?.DisplayedInnerDiameterMillimeters), "mm")}", 12, indentationLeft: ReportBodyIndentTwips);
+        AddParagraph(document, $"圆环外直径：{WithUnit(FormatMillimeters(defectMeasurements?.OuterDiameterMillimeters), "mm")}", 12, indentationLeft: ReportBodyIndentTwips);
+        AddParagraph(document, $"厚度：{WithUnit(FormatMillimeters(defectMeasurements?.DisplayedThicknessMillimeters), "mm")}", 12, indentationLeft: ReportBodyIndentTwips);
 
         AddParameterSection(document, recipe);
         AddAnnotationSection(document, annotationName, annotationContent);
@@ -223,7 +249,7 @@ public static class TestReportService
         paragraph.SpacingAfter = 60;
         var run = paragraph.CreateRun();
 
-        using var stream = File.OpenRead(imagePath);
+        using var stream = new FileStream(imagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var size = GetScaledSize(stream, maxWidth, maxHeight);
         stream.Position = 0;
         run.AddPicture(
@@ -232,6 +258,99 @@ public static class TestReportService
             Path.GetFileName(imagePath),
             Units.ToEMU(size.Width),
             Units.ToEMU(size.Height));
+    }
+
+    private static void AddAnnotatedCameraPictureParagraph(
+        XWPFDocument document,
+        string imagePath,
+        IReadOnlyList<VisionDefectAnnotation>? defects,
+        int maxWidth,
+        int maxHeight,
+        ParagraphAlignment alignment)
+    {
+        using var imageStream = new FileStream(
+            imagePath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        BitmapDecoder decoder = BitmapDecoder.Create(
+            imageStream,
+            BitmapCreateOptions.PreservePixelFormat,
+            BitmapCacheOption.OnLoad);
+        BitmapSource source = decoder.Frames[0];
+        if (source.CanFreeze) source.Freeze();
+
+        var drawing = new DrawingVisual();
+        using (DrawingContext context = drawing.RenderOpen())
+        {
+            var imageRect = new Rect(0, 0, source.PixelWidth, source.PixelHeight);
+            context.DrawImage(source, imageRect);
+            foreach (VisionDefectAnnotation defect in defects ?? [])
+            {
+                DrawDefectAnnotation(context, defect);
+            }
+        }
+
+        var renderedImage = new RenderTargetBitmap(
+            source.PixelWidth,
+            source.PixelHeight,
+            96,
+            96,
+            PixelFormats.Pbgra32);
+        renderedImage.Render(drawing);
+        renderedImage.Freeze();
+
+        var pngEncoder = new PngBitmapEncoder();
+        pngEncoder.Frames.Add(BitmapFrame.Create(renderedImage));
+        using var pngStream = new MemoryStream();
+        pngEncoder.Save(pngStream);
+        pngStream.Position = 0;
+
+        var paragraph = document.CreateParagraph();
+        paragraph.Alignment = alignment;
+        paragraph.SpacingBefore = 0;
+        paragraph.SpacingAfter = 60;
+        var run = paragraph.CreateRun();
+        var size = GetScaledSize(pngStream, maxWidth, maxHeight);
+        pngStream.Position = 0;
+        run.AddPicture(
+            pngStream,
+            (int)PictureType.PNG,
+            $"{Path.GetFileNameWithoutExtension(imagePath)}_annotated.png",
+            Units.ToEMU(size.Width),
+            Units.ToEMU(size.Height));
+    }
+
+    private static void DrawDefectAnnotation(DrawingContext context, VisionDefectAnnotation defect)
+    {
+        IReadOnlyList<double> box = defect.BoundingBox;
+        if (box.Count < 4 || box.Take(4).Any(value => !double.IsFinite(value))) return;
+
+        double left = Math.Min(box[0], box[2]);
+        double top = Math.Min(box[1], box[3]);
+        double width = Math.Max(2, Math.Abs(box[2] - box[0]));
+        double height = Math.Max(2, Math.Abs(box[3] - box[1]));
+        Color labelColor = defect.Type.Equals("broken", StringComparison.OrdinalIgnoreCase)
+            ? Colors.Orange
+            : Colors.Red;
+        var pen = new Pen(new SolidColorBrush(labelColor), 3);
+        context.DrawRectangle(null, pen, new Rect(left, top, width, height));
+
+        var formattedText = new FormattedText(
+            $"{defect.Id} {defect.TypeName}",
+            System.Globalization.CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+            14,
+            Brushes.White,
+            1.0);
+        double labelLeft = left;
+        double labelTop = Math.Max(0, top - 25);
+        context.DrawRectangle(
+            new SolidColorBrush(Color.FromArgb(210, labelColor.R, labelColor.G, labelColor.B)),
+            null,
+            new Rect(labelLeft, labelTop, formattedText.Width + 8, formattedText.Height + 2));
+        context.DrawText(formattedText, new Point(labelLeft + 4, labelTop + 1));
     }
 
     private static void SetCellText(XWPFTableCell cell, string text, bool bold = false)
@@ -263,6 +382,11 @@ public static class TestReportService
     }
 
     private static string FormatValue(float? value) => value?.ToString("0.###") ?? string.Empty;
+
+    private static string FormatMillimeters(double? value) =>
+        value is double number && double.IsFinite(number)
+            ? number.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)
+            : "--";
 
     private static string WithUnit(string value, string unit)
     {

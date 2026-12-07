@@ -78,6 +78,7 @@ partial 仍共享 `MainWindow` 字段，不等于完成服务级解耦。后续�
 
 - 实时保存无表格数据时按 `DataAqc.loadModels` 是否为空直接返回，不能用已被消费者排空的 `_queue` 判断。
 - 保存数据 / 报告的等待动画由独立 STA Dispatcher 的 `BackgroundStartupWaitWindow` 驱动；保存前先快照实时点，再在线程池运行算法导出。
+- 试验报告保留原始曲线截图，并在其后读取相机配置路径对应的最新 BMP（默认 `vision/latest.bmp`），绘制缺陷框和标签后转换为 PNG 嵌入；“试验结果”追加缺陷窗实际显示的圆环内直径、圆环外直径、厚度三项，均以 mm 和两位小数显示，缺失时显示 `-- mm`。详见 `Services/AGENTS.md`。
 - 算法整合文件单独命名 `{基础名}_算法整合数据.xlsx`，不能插入原始 Excel 或改变报告截图。`DisplacementResamplingService` 步长=速度设定/20（1mm/s → 0.05mm），速度解析失败才回退 0.05mm；范围外整间隔边界须线性外推。离线 PIN 导入只读所选 Excel 第一张表，并复用该服务。
 - 试用保存次数、文件名及拒绝第 101 次规则维护在 package / 保存入口；权限状态不得用于引入其他限制。定位 `MainWindow.xaml.cs` 保存入口和试用状态服务，再读 `Services/AGENTS.md`。
 
@@ -415,6 +416,7 @@ dotnet build .\TensileNeW.csproj
 
 ## 视觉处理 SDK 相机品牌与打包
 
+- SDK 相机默认配置为：连续保存间隔 `0.5` 秒、开机自动设置参数开启、曝光 `30000`、增益 `16`。这些默认值统一由 `SettingModel` 常量定义，配置模型、默认配置生成和相机面板无效值回退必须复用；旧 `Setting.json` 缺少字段时使用默认值，已有显式用户值保持不变。
 - `IVisionCameraServiceFactory` 下华睿与大恒平级；`VisionCameraSdkResolver` 依据 `SettingModel.VisionCameraBrand` 只创建所选相机，旧配置默认华睿。附加调试器时在独立控制台选择相机（1 华睿、2 大恒），不改变持久化品牌。
 - builder / InstallerBuilder 的试用、权限、新视觉选择之后选择相机品牌；通过 CameraSdkBrand 条件编译所选服务和托管 SDK，华睿使用现有 MVSDK_Net.dll，大恒使用现有 GxIAPINET.dll，均依赖目标机安装的厂商原生运行库，禁止复制或打包 CameraSdk/Daheng/Native。所有大恒相机操作必须走 GxIAPINET.dll；严禁越权替代厂商接口或擅自增加依赖。Setting.json 写入 VisionCameraBrand，单文件发布根部不允许散落 DLL。
 - 启动时先核对构建品牌、配置及 SDK 文件，缺失或错配时用现有 HandyControl 提示，主窗口与 PLC 继续运行，仅禁用视觉相机入口；不将 WinRT 摄像头、二段速或新视觉开关误当为视觉相机依赖。视觉相机面板品牌气泡复用配方标签样式。

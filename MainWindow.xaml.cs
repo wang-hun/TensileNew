@@ -139,6 +139,8 @@ public partial class MainWindow : Window
     private bool _visionAutomaticSaving;
     private bool _visionDetectionInProgress;
     private VisionDefectWindow? _visionDefectWindow;
+    private RingDefectWindowMeasurements? _visionDefectMeasurements;
+    private IReadOnlyList<VisionDefectAnnotation> _visionDefectAnnotations = [];
     private int _visionDefectResultGeneration;
     private int _visionDetectionGeneration;
     private readonly SemaphoreSlim _twoStageTransitionLock = new(1, 1);
@@ -2131,6 +2133,7 @@ public partial class MainWindow : Window
             double maxForce = data.Points.Max(point => point.RealForce);
             double maxDistance = data.Points.Max(point => point.RealDistance);
             string materialFailureDisplacement = GetMaterialFailureDisplacementText(data.Points);
+            string? cameraImagePath = GetVisionReportImagePath();
 
             await Task.Run(() =>
             {
@@ -2145,7 +2148,10 @@ public partial class MainWindow : Window
                     materialFailureDisplacement,
                     data.Recipe,
                     _viewModel.Setting.AnnotationName?.Trim() ?? string.Empty,
-                    _viewModel.Setting.AnnotationContent?.Trim() ?? string.Empty);
+                    _viewModel.Setting.AnnotationContent?.Trim() ?? string.Empty,
+                    defectMeasurements: null,
+                    cameraImagePath,
+                    defectAnnotations: null);
             });
 
             ShowSuccess("回放试验报告保存成功");
@@ -2291,6 +2297,9 @@ public partial class MainWindow : Window
             string maxForce = GetMaxForceText(dataSnapshot);
             string validDistance = GetMaxDistanceText(dataSnapshot);
             string materialFailureDisplacement = GetMaterialFailureDisplacementText(dataSnapshot);
+            string? cameraImagePath = GetVisionReportImagePath();
+            RingDefectWindowMeasurements? defectMeasurements = _visionDefectMeasurements;
+            IReadOnlyList<VisionDefectAnnotation> defectAnnotations = _visionDefectAnnotations.ToArray();
             double algorithmDisplacementStep = DisplacementResamplingService.GetDisplacementStep(
                 ResolveAlgorithmSpeed(recipe));
 
@@ -2329,7 +2338,10 @@ public partial class MainWindow : Window
                         materialFailureDisplacement,
                         recipe,
                         annotationName,
-                        annotationContent);
+                        annotationContent,
+                        defectMeasurements,
+                        cameraImagePath,
+                        defectAnnotations);
                 });
             }
             finally
@@ -2566,7 +2578,10 @@ public partial class MainWindow : Window
                 GetMaterialFailureDisplacementText(dataSnapshot),
                 _viewModel.SelectedRecipe,
                 _viewModel.Setting.AnnotationName?.Trim() ?? string.Empty,
-                _viewModel.Setting.AnnotationContent?.Trim() ?? string.Empty);
+                _viewModel.Setting.AnnotationContent?.Trim() ?? string.Empty,
+                _visionDefectMeasurements,
+                GetVisionReportImagePath(),
+                _visionDefectAnnotations.ToArray());
         }
         finally
         {
@@ -2605,6 +2620,22 @@ public partial class MainWindow : Window
         return tempImagePath;
     }
 
+    private string? GetVisionReportImagePath()
+    {
+        try
+        {
+            string imageDirectory = Path.GetFullPath(
+                _viewModel.Setting.VisionSoftwareImageDirectory,
+                AppContext.BaseDirectory);
+            return Path.Combine(imageDirectory, _viewModel.Setting.VisionSoftwareImageFileName);
+        }
+        catch (Exception exception)
+        {
+            Logger.Warn(exception, "试验报告相机图片路径无效，将跳过相机图片。");
+            return null;
+        }
+    }
+
     private IDisposable BeginCurrentTrialPlotScope()
     {
         _loadPlotController.HideNonCurrentCurves();
@@ -2633,7 +2664,10 @@ public partial class MainWindow : Window
         string materialFailureDisplacement,
         RecipeModel? recipe,
         string annotationName,
-        string annotationContent)
+        string annotationContent,
+        RingDefectWindowMeasurements? defectMeasurements = null,
+        string? cameraImagePath = null,
+        IReadOnlyList<VisionDefectAnnotation>? defectAnnotations = null)
     {
         TestReportService.Save(
             fileName,
@@ -2646,7 +2680,10 @@ public partial class MainWindow : Window
             materialFailureDisplacement,
             recipe,
             annotationName,
-            annotationContent);
+            annotationContent,
+            defectMeasurements,
+            cameraImagePath,
+            defectAnnotations);
     }
 
     private static string BuildBaseFileName(
@@ -2889,6 +2926,8 @@ public partial class MainWindow : Window
                 [defect.Left, defect.Top, defect.Right, defect.Bottom])).ToArray();
         VisionDefectWindow window = _visionDefectWindow ??= new() { Owner = this };
         int resultGeneration = ++_visionDefectResultGeneration;
+        _visionDefectMeasurements = null;
+        _visionDefectAnnotations = annotations;
         window.ShowResult(imagePath, annotations);
         window.SetRingInnerDiameter(null);
         ShowVisionDefectWindow(window);
@@ -2980,6 +3019,7 @@ public partial class MainWindow : Window
                     correctedRingInnerDiameter,
                     radii.InnerRadius,
                     radii.OuterRadius);
+                _visionDefectMeasurements = measurements;
                 window.SetRingMeasurements(
                     measurements.DisplayedInnerDiameterMillimeters,
                     measurements.OuterDiameterMillimeters,

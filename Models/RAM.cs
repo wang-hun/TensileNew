@@ -168,7 +168,7 @@ namespace TensileNeW.Models
             var setting = new SettingModel
             {
                 CurRecipeModel = recipe,
-                VisionCameraAutoSetParameters = true
+                VisionCameraAutoSetParameters = SettingModel.DefaultVisionCameraAutoSetParameters
             };
             return setting;
         }

@@ -11,6 +11,10 @@ namespace TensileNeW.Models
 {
     public class SettingModel: ObservableObject
     { 
+        public const double DefaultVisionCameraSaveIntervalSeconds = 0.5d;
+        public const bool DefaultVisionCameraAutoSetParameters = true;
+        public const double DefaultVisionCameraExposure = 30000d;
+        public const double DefaultVisionCameraGain = 16d;
         public const double DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier = 0.5d;
         public const string RuntimeDataSaveAlwaysYes = "始终是";
         public const string RuntimeDataSaveAskEveryTime = "每次询问";
@@ -100,10 +104,10 @@ namespace TensileNeW.Models
 
         public string VisionCameraSavePath { get; set; } = string.Empty;
 
-        public double VisionCameraSaveIntervalSeconds { get; set; } = 1;
-        public bool VisionCameraAutoSetParameters { get; set; }
-        public double VisionCameraExposure { get; set; } = 30000;
-        public double VisionCameraGain { get; set; } = 16;
+        public double VisionCameraSaveIntervalSeconds { get; set; } = DefaultVisionCameraSaveIntervalSeconds;
+        public bool VisionCameraAutoSetParameters { get; set; } = DefaultVisionCameraAutoSetParameters;
+        public double VisionCameraExposure { get; set; } = DefaultVisionCameraExposure;
+        public double VisionCameraGain { get; set; } = DefaultVisionCameraGain;
 
         public bool VisionSoftwareEnabled { get; set; }
         public bool TwoStageAutomaticSwitch { get; set; } = true;
