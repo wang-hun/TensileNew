@@ -1451,7 +1451,7 @@
                       <Setter TargetName="RecipeNameText" Property="Foreground" Value="#0F5FA8" />
                       <Setter TargetName="RecipeSourceBadge" Property="Visibility" Value="Visible" />
                     </DataTrigger>
-                    <DataTrigger Binding="{Binding IsTwoStageSpeed}" Value="True">
+                    <DataTrigger Binding="{Binding HasValidTwoStageSpeedConfiguration}" Value="True">
                       <Setter TargetName="TwoStageSpeedBadge" Property="Visibility" Value="Visible" />
                     </DataTrigger>
                   </DataTemplate.Triggers>

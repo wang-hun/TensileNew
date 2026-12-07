@@ -278,7 +278,6 @@ namespace TensileNeW.Models
                                 beginScanTime = DateTime.Now;
                                 IndexCount = 0;
                                 AcquisitionQueue.Enqueue(new AcquisitionBatchItem(null, null, true, false, false));
-                                DataCollectionStarted?.Invoke();
                             }
 
                             if (beginScan && (DateTime.Now - beginScanTime).TotalMinutes <= 10)
@@ -399,6 +398,7 @@ namespace TensileNeW.Models
             List<Loadmodel> appliedPoints = [];
             bool resetRequested = batch.Any(item => item.Reset);
             bool resetSignalActive = false;
+            bool collectionEnded = false;
             if (resetRequested)
             {
                 CurrentCollectionWasReset = true;
@@ -416,11 +416,12 @@ namespace TensileNeW.Models
                 if (item.Started)
                 {
                     CurrentCollectionWasReset = resetRequested || resetSignalActive;
+                    DataCollectionStarted?.Invoke();
                 }
 
                 if (item.Ended)
                 {
-                    DataCollectionEnded?.Invoke();
+                    collectionEnded = true;
                 }
 
                 if (!resetRequested && item.LoadPoint is not null)
@@ -439,6 +440,11 @@ namespace TensileNeW.Models
             if (appliedPoints.Count > 0)
             {
                 LoadDataBatchChanged?.Invoke(appliedPoints);
+            }
+
+            if (collectionEnded)
+            {
+                DataCollectionEnded?.Invoke();
             }
 
             UiBatchApplied?.Invoke(batch.Count(item => item.Snapshot is not null));

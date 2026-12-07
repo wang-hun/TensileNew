@@ -7,7 +7,7 @@
 | 配置读写 | `RAM.cs`、`SettingModel.cs` | `RAM.Init()`、配置保存入口、`SettingModel` | 新字段兼容旧 `Setting.json` 和空值；缺陷窗字段 `VisionRingInnerDiameterCorrectionThicknessMultiplier` 是单侧壁厚倍数，`t=(outer-inner)/2`，公式为 `outer-t*multiplier`；默认 `0.5` 表示扣除半个壁厚，范围 0–2；不得作为除数或直径偏移量；不将权限 / 试用状态混入用户设置 |
 | PLC 变量及采集 | `DataAqc.cs` | `InitVariables()`、`TryConnect()`、`Refresh()`、`StartConsumers()`、`ApplyBatchOnUiThread()`、`Enqueue()` | 真实 PLC 采样主链；不得在循环里加入非采集逻辑 |
 | PLC 快照和试验点 | `PLCVariable.cs`、`Loadmodel.cs` 及相关模型 | 属性与数据映射 | 维护寄存器地址、类型及五列原始数据语义 |
-| 配方 | `RecipeModel.cs` 及配方模型 | 模型属性 / 序列化 | 写 PLC 的协调逻辑位于 `MainViewModel` |
+| 配方 | `RecipeModel.cs` 及配方模型 | 模型属性 / 序列化 | 新二段速只序列化 `IsTwoStageSpeed`、`TwoStageSwitchDistance`、`SecondStageSpeed`，共享普通配方参数；旧两套参数字段 `JsonIgnore`。写 PLC 的协调逻辑位于 `MainViewModel` |
 
 `../MainViewModel.cs` 的 `MainViewModel` 是 UI 与数据 / PLC 命令之间的产品交互层：PLC 脉冲走 `PulseAsync()` / `TryPulseAsync()` / `PulseExclusiveAsync()`，持续线圈走 `SetBoolAsync()` / `SetStrokeStampingAsync()`，配方写入走 `WriteRecipeAsync()`，配置持久化走 `SaveSettings()` / `SaveSettingsAndApplyLanguage()`，试验序列号走 `AdvanceTrialSerialNumber()` / `ResetTrialSerialNumber()`。不要在 `MainWindow` code-behind 重复这些业务写入。
 
@@ -25,6 +25,7 @@
 
 - 新视觉处理模块及其二段速、SDK 相机 UI 统一以 `NewVisionProcessingService.IsEnabled` 为准；该状态同时受包内授权 `NewVisionProcessingIncluded` 与用户开关 `NewVisionProcessingEnabled` 控制。
 - 旧 `VisionModuleEnabled` 属于旧视觉检测配置，不得用于新视觉处理模块的 UI 可见性或设备功能门控。
+- 新二段速以数据重置 / 完全复位划分一次试验，实时采集批次达到位移阈值后只通过 `MainViewModel.WriteSpeedAsync()` 写 `D404`；`DataAqc` 只负责按既有 50ms 消费批次发布点，不在采样循环嵌入配方或 UI 状态机。
 
 ## 本地正弦调试例外
 

@@ -8,6 +8,7 @@ namespace TensileNeW;
 
 public sealed class VisionDebugSettingsWindow : Window
 {
+    private static readonly bool LegacyTwoStageSpeedSettingsVisible = false;
     private readonly CheckBox _enabled = new() { Content = "启用视觉软件", Margin = new Thickness(0, 4, 0, 4) };
     private readonly CheckBox _automatic = new() { Content = "二段速自动切换", Margin = new Thickness(0, 4, 0, 4) };
     private readonly CheckBox _timing = new() { Content = "记录视觉处理耗时", Margin = new Thickness(0, 4, 0, 4) };
@@ -49,7 +50,10 @@ public sealed class VisionDebugSettingsWindow : Window
         _showOuterCenter.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         _showCenterDelta.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         panel.Children.Add(_enabled);
-        panel.Children.Add(_automatic);
+        if (LegacyTwoStageSpeedSettingsVisible)
+        {
+            panel.Children.Add(_automatic);
+        }
         panel.Children.Add(_timing);
         panel.Children.Add(_showCenter);
         panel.Children.Add(_showOuterCenter);
@@ -98,7 +102,10 @@ public sealed class VisionDebugSettingsWindow : Window
             return;
         }
         _setting.VisionSoftwareEnabled = _enabled.IsChecked == true;
-        _setting.TwoStageAutomaticSwitch = _automatic.IsChecked == true;
+        if (LegacyTwoStageSpeedSettingsVisible)
+        {
+            _setting.TwoStageAutomaticSwitch = _automatic.IsChecked == true;
+        }
         _setting.VisionTimingEnabled = _timing.IsChecked == true;
         _setting.VisionCenterDebugEnabled = _showCenter.IsChecked == true;
         _setting.VisionOuterCenterDebugEnabled = _showOuterCenter.IsChecked == true;

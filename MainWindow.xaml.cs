@@ -28,6 +28,8 @@ namespace TensileNeW;
 
 public partial class MainWindow : Window
 {
+    private static readonly bool LegacyTwoStageSpeedFlowEnabled = false;
+
     private enum TwoStageTrialState
     {
         None,
@@ -36,6 +38,22 @@ public partial class MainWindow : Window
         SecondStageActive,
         SwitchingToFirstStage
     }
+
+    private enum DisplacementTwoStageState
+    {
+        AwaitingTrial,
+        PreparingFirstSpeed,
+        ReadyForCollection,
+        Armed,
+        SwitchingSpeed,
+        SecondSpeedActive,
+        CompletedWithoutSwitch
+    }
+
+    private sealed record DisplacementTwoStageRun(
+        float FirstSpeed,
+        float SwitchDistance,
+        float SecondSpeed);
     private const string GrowlToken = "MainGrowl";
     private const int SettingsUnlockClickCount = 6;
     private const string DacuExecutableName = "DACU.exe";
@@ -128,6 +146,12 @@ public partial class MainWindow : Window
     private bool? _twoStagePreviousAutoReset;
     private int _dataResetGeneration;
     private TwoStageConfirmationWindow? _twoStageConfirmationWindow;
+    private DisplacementTwoStageState _displacementTwoStageState = DisplacementTwoStageState.AwaitingTrial;
+    private DisplacementTwoStageRun? _displacementTwoStageRun;
+    private Task<bool>? _displacementTwoStageSpeedWriteTask;
+    private int _displacementTwoStageGeneration;
+    private bool _dataCollectionActive;
+    private bool _displacementTwoStageStartPending;
     private bool _newVisionUiInitialized;
     private bool _cameraAnalysisModeActive;
     private Visibility _chartHintVisibilityBeforeCamera = Visibility.Visible;
@@ -264,10 +288,12 @@ public partial class MainWindow : Window
         _newVisionUiInitialized = true;
         _lastPlcConnected = string.Equals(DataAqc.plc.ConnectState, "true", StringComparison.OrdinalIgnoreCase);
         DataAqc.plc.PropertyChanged += Plc_PropertyChanged;
+        DataAqc.DataCollectionStarted += OnDataCollectionStarted;
         DataAqc.DataCollectionStarted += UpdateVisionDefectReviewButton;
         DataAqc.DataCollectionEnded += OnDataCollectionEnded;
         DataAqc.DataCollectionEnded += UpdateVisionDefectReviewButton;
         DataAqc.ChartCleared += OnTrialDataCleared;
+        DataAqc.LoadDataBatchChanged += OnTwoStageLoadDataBatchChanged;
         DataAqc.UiBatchApplied += OnUiBatchApplied;
         UpdateVisionDefectReviewButton();
         Title = GetWindowTitle();
@@ -565,10 +591,12 @@ public partial class MainWindow : Window
         _viewModel.LoadItems.ListChanged -= LoadItems_ListChanged;
         DataAqc.UiBatchApplied -= OnUiBatchApplied;
         DataAqc.plc.PropertyChanged -= Plc_PropertyChanged;
+        DataAqc.DataCollectionStarted -= OnDataCollectionStarted;
         DataAqc.DataCollectionStarted -= UpdateVisionDefectReviewButton;
         DataAqc.DataCollectionEnded -= OnDataCollectionEnded;
         DataAqc.DataCollectionEnded -= UpdateVisionDefectReviewButton;
         DataAqc.ChartCleared -= OnTrialDataCleared;
+        DataAqc.LoadDataBatchChanged -= OnTwoStageLoadDataBatchChanged;
         _viewModel.SaveSettings();
         MainViewModel.StopConsumers();
         HandleRuntimeDataSaveOnExit();
@@ -1239,7 +1267,8 @@ public partial class MainWindow : Window
     private async void ReleasePress_Click(object sender, RoutedEventArgs e) => await _viewModel.PulseAsync("压边释放");
     private async void StartTensile_Click(object sender, RoutedEventArgs e)
     {
-        if (!await EnsureFirstStageRecipeBeforeNewTrialAsync())
+        if (!await EnsureDisplacementTwoStageFirstSpeedBeforeNewTrialAsync() ||
+            (LegacyTwoStageSpeedFlowEnabled && !await EnsureFirstStageRecipeBeforeNewTrialAsync()))
         {
             return;
         }
@@ -1318,7 +1347,7 @@ public partial class MainWindow : Window
     {
         EndVisionDetection();
         TrialDataStore.CancelCaptureContinuation();
-        if (_twoStageState != TwoStageTrialState.None)
+        if (LegacyTwoStageSpeedFlowEnabled && _twoStageState != TwoStageTrialState.None)
         {
             if (!await SwitchToFirstStageAsync())
             {
@@ -1333,13 +1362,184 @@ public partial class MainWindow : Window
     private async void OnTrialDataCleared()
     {
         EndVisionDetection();
+        _dataCollectionActive = false;
         _dataResetGeneration++;
+        _displacementTwoStageGeneration++;
+        _displacementTwoStageRun = null;
+        _displacementTwoStageState = DisplacementTwoStageState.AwaitingTrial;
+        _displacementTwoStageStartPending = false;
+        _viewModel.DisplayRecipeSpeed(null);
         _twoStageConfirmationWindow?.Close();
         TrialDataStore.CancelCaptureContinuation();
-        if (_twoStageState != TwoStageTrialState.None)
+        if (LegacyTwoStageSpeedFlowEnabled && _twoStageState != TwoStageTrialState.None)
         {
             await SwitchToFirstStageAsync();
         }
+    }
+
+    private void OnDataCollectionStarted()
+    {
+        _dataCollectionActive = true;
+        if (_displacementTwoStageState == DisplacementTwoStageState.PreparingFirstSpeed)
+        {
+            _displacementTwoStageStartPending = true;
+            return;
+        }
+
+        if (_displacementTwoStageState is DisplacementTwoStageState.AwaitingTrial
+            or DisplacementTwoStageState.ReadyForCollection)
+        {
+            ArmDisplacementTwoStageForCurrentTrial();
+        }
+    }
+
+    private void ArmDisplacementTwoStageForCurrentTrial()
+    {
+        RecipeModel? recipe = _viewModel.SelectedRecipe;
+        if (!_newVisionProcessingService.IsEnabled || recipe is not { HasValidTwoStageSpeedConfiguration: true })
+        {
+            _displacementTwoStageRun = null;
+            _displacementTwoStageState = DisplacementTwoStageState.CompletedWithoutSwitch;
+            return;
+        }
+
+        _displacementTwoStageRun = new DisplacementTwoStageRun(
+            recipe.Speed,
+            recipe.TwoStageSwitchDistance,
+            recipe.SecondStageSpeed);
+        _displacementTwoStageState = DisplacementTwoStageState.Armed;
+    }
+
+    private void OnTwoStageLoadDataBatchChanged(IReadOnlyList<Loadmodel> points)
+    {
+        DisplacementTwoStageRun? run = _displacementTwoStageRun;
+        if (!_dataCollectionActive ||
+            _displacementTwoStageState != DisplacementTwoStageState.Armed ||
+            run == null ||
+            !points.Any(point => point.RealDistance >= run.SwitchDistance))
+        {
+            return;
+        }
+
+        _displacementTwoStageState = DisplacementTwoStageState.SwitchingSpeed;
+        int generation = _displacementTwoStageGeneration;
+        _ = SwitchDisplacementTwoStageSpeedAsync(run, generation);
+    }
+
+    private async Task SwitchDisplacementTwoStageSpeedAsync(DisplacementTwoStageRun run, int generation)
+    {
+        if (generation != _displacementTwoStageGeneration ||
+            _displacementTwoStageState != DisplacementTwoStageState.SwitchingSpeed ||
+            !ReferenceEquals(run, _displacementTwoStageRun))
+        {
+            return;
+        }
+
+        Task<bool> speedWriteTask = _viewModel.WriteSpeedAsync(run.SecondSpeed);
+        _displacementTwoStageSpeedWriteTask = speedWriteTask;
+        bool speedWritten;
+        try
+        {
+            speedWritten = await speedWriteTask;
+        }
+        finally
+        {
+            if (ReferenceEquals(_displacementTwoStageSpeedWriteTask, speedWriteTask))
+            {
+                _displacementTwoStageSpeedWriteTask = null;
+            }
+        }
+
+        if (generation != _displacementTwoStageGeneration ||
+            _displacementTwoStageState != DisplacementTwoStageState.SwitchingSpeed ||
+            !ReferenceEquals(run, _displacementTwoStageRun))
+        {
+            return;
+        }
+
+        if (!speedWritten)
+        {
+            _displacementTwoStageState = DisplacementTwoStageState.CompletedWithoutSwitch;
+            ShowError("二段速度写入失败，本次试验不再重复切换；下一次试验开始时将重新写入第一段速度。");
+            return;
+        }
+
+        _viewModel.DisplayRecipeSpeed(run.SecondSpeed);
+        _displacementTwoStageState = DisplacementTwoStageState.SecondSpeedActive;
+        ShowSuccess($"实时位移已达到 {run.SwitchDistance:0.###} mm，速度已切换为 {run.SecondSpeed:0.###} mm/s。");
+        if (_dataCollectionActive)
+        {
+            await BeginVisionDetectionAsync();
+        }
+    }
+
+    private async Task<bool> EnsureDisplacementTwoStageFirstSpeedBeforeNewTrialAsync()
+    {
+        if (_displacementTwoStageState == DisplacementTwoStageState.PreparingFirstSpeed)
+        {
+            ShowWarning("第一段速度正在写入，请稍候。");
+            return false;
+        }
+
+        if (_displacementTwoStageState != DisplacementTwoStageState.AwaitingTrial)
+        {
+            return true;
+        }
+
+        RecipeModel? recipe = _viewModel.SelectedRecipe;
+        if (!_newVisionProcessingService.IsEnabled || recipe is not { HasValidTwoStageSpeedConfiguration: true })
+        {
+            return true;
+        }
+
+        int generation = _displacementTwoStageGeneration;
+        _displacementTwoStageState = DisplacementTwoStageState.PreparingFirstSpeed;
+        Task<bool>? pendingSecondSpeedWrite = _displacementTwoStageSpeedWriteTask;
+        if (pendingSecondSpeedWrite != null)
+        {
+            await pendingSecondSpeedWrite;
+        }
+
+        if (generation != _displacementTwoStageGeneration ||
+            !ReferenceEquals(recipe, _viewModel.SelectedRecipe))
+        {
+            if (generation == _displacementTwoStageGeneration)
+            {
+                _displacementTwoStageState = DisplacementTwoStageState.AwaitingTrial;
+                ShowWarning("试验状态或配方已改变，未启动拉伸。请确认当前配方后重试。");
+            }
+            return false;
+        }
+
+        if (!await _viewModel.WriteSpeedAsync(recipe.Speed))
+        {
+            if (generation == _displacementTwoStageGeneration)
+            {
+                _displacementTwoStageState = DisplacementTwoStageState.AwaitingTrial;
+                ShowError("第一段速度写入失败，未启动拉伸。请检查设备后重试。");
+            }
+            return false;
+        }
+
+        if (generation != _displacementTwoStageGeneration ||
+            !ReferenceEquals(recipe, _viewModel.SelectedRecipe))
+        {
+            return false;
+        }
+
+        _viewModel.DisplayRecipeSpeed(null);
+        _displacementTwoStageState = DisplacementTwoStageState.ReadyForCollection;
+        if (_displacementTwoStageStartPending && _dataCollectionActive)
+        {
+            _displacementTwoStageStartPending = false;
+            ArmDisplacementTwoStageForCurrentTrial();
+        }
+        else
+        {
+            _displacementTwoStageStartPending = false;
+        }
+
+        return true;
     }
     private async void Calibration_Click(object sender, RoutedEventArgs e) => await _viewModel.PulseAsync("传感器标零");
     private void NewVisionProcessingSwitch_Changed(object sender, RoutedEventArgs e)
@@ -1442,13 +1642,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        var dialog = new TwoStageSpeedDialog(source) { Owner = this };
+        var dialog = new DisplacementTwoStageSpeedDialog(source) { Owner = this };
         if (dialog.ShowDialog() != true || dialog.Result == null)
         {
             return;
         }
 
-        if (source.IsTwoStageSpeed)
+        if (source.HasValidTwoStageSpeedConfiguration)
         {
             if (_viewModel.UpdateRecipe(source, dialog.Result))
             {
@@ -2178,16 +2378,22 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_twoStageState == TwoStageTrialState.SecondStageActive) EndVisionDetection();
+        _dataCollectionActive = false;
+        if (_displacementTwoStageState == DisplacementTwoStageState.SecondSpeedActive ||
+            (LegacyTwoStageSpeedFlowEnabled && _twoStageState == TwoStageTrialState.SecondStageActive))
+        {
+            EndVisionDetection();
+        }
 
-        if (DataAqc.CurrentCollectionWasReset &&
+        if (LegacyTwoStageSpeedFlowEnabled && DataAqc.CurrentCollectionWasReset &&
             (_twoStageState != TwoStageTrialState.None ||
              (_newVisionProcessingService.IsEnabled && _viewModel.SelectedRecipe is { IsTwoStageSpeed: true })))
         {
             return;
         }
 
-        if (_twoStageState == TwoStageTrialState.None &&
+        if (LegacyTwoStageSpeedFlowEnabled &&
+            _twoStageState == TwoStageTrialState.None &&
             _newVisionProcessingService.IsEnabled &&
             _viewModel.SelectedRecipe is { IsTwoStageSpeed: true })
         {
@@ -2205,9 +2411,12 @@ public partial class MainWindow : Window
     }
 
     private bool IsTwoStageTransitioning =>
-        _twoStageState is TwoStageTrialState.WaitingForSecondStageConfirmation
-            or TwoStageTrialState.SwitchingToSecondStage
-            or TwoStageTrialState.SwitchingToFirstStage;
+        (_displacementTwoStageState is DisplacementTwoStageState.SwitchingSpeed
+            or DisplacementTwoStageState.PreparingFirstSpeed) ||
+        (LegacyTwoStageSpeedFlowEnabled &&
+         _twoStageState is TwoStageTrialState.WaitingForSecondStageConfirmation
+             or TwoStageTrialState.SwitchingToSecondStage
+             or TwoStageTrialState.SwitchingToFirstStage);
 
     private async Task RunAutomaticSaveAsync()
     {
@@ -2610,6 +2819,9 @@ public partial class MainWindow : Window
         UpdateVisionDefectReviewButton();
         VisionCameraPanel.ClearDetectionResult();
         bool softwareEnabled = _viewModel.Setting.VisionSoftwareEnabled;
+        bool automaticTwoStageDetection =
+            _displacementTwoStageState == DisplacementTwoStageState.SecondSpeedActive ||
+            (LegacyTwoStageSpeedFlowEnabled && _viewModel.Setting.TwoStageAutomaticSwitch);
         int generation = ++_visionDetectionGeneration;
         try
         {
@@ -2618,7 +2830,7 @@ public partial class MainWindow : Window
                 string directory = Path.GetFullPath(_viewModel.Setting.VisionSoftwareImageDirectory, AppContext.BaseDirectory);
                 VisionCameraPanel.DetectionImagePath = Path.Combine(directory, _viewModel.Setting.VisionSoftwareImageFileName);
             }
-            if (_viewModel.Setting.TwoStageAutomaticSwitch && softwareEnabled)
+            if (automaticTwoStageDetection && softwareEnabled)
             {
                 await VisionCameraPanel.StartDetectionCaptureAsync(_viewModel.Setting.VisionSoftwareCaptureIntervalMs);
                 if (generation != _visionDetectionGeneration)
@@ -2628,7 +2840,7 @@ public partial class MainWindow : Window
                 }
                 _visionAutomaticSaving = true;
             }
-            else if (_viewModel.Setting.TwoStageAutomaticSwitch)
+            else if (automaticTwoStageDetection)
             {
                 await VisionCameraPanel.EnsureCaptureAsync();
             }

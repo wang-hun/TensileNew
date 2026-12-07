@@ -9,6 +9,7 @@
 | PIN / 隐藏入口 | `SettingsPinDialog.xaml.cs`、`SettingsPinWindow.xaml.cs` | PIN 验证与事件透传 | `MainWindow.LogoImage_MouseLeftButtonDown()` 订阅；算法导入只调用离线服务 |
 | 曲线设置 / 清理 | `ChartSettingsWindow.xaml.cs`、`CurveFilterWindow.xaml.cs`、`ClearPlotConfirmDialog.xaml.cs` | 设置值、用户确认 | 窗口传入对应 `LoadPlotController`，遵循 `../Services/AGENTS.md` |
 | 配方确认 / 命名 | `RecipeConfirmDialog.xaml.cs`、`RecipeNameDialog.xaml.cs` | 确认 / 命名结果事件 | MainWindow 交给 `MainViewModel` 执行写入 |
+| 位移触发二段速 | `../DisplacementTwoStageSpeedDialog.xaml`、`.xaml.cs` | 配方名称、切换位移、切换后速度 | 复用当前配方的一套共享参数；窗口内中文校验并返回新格式配方，不操作 PLC。旧 `../TwoStageSpeedDialog` 与 `../TwoStageConfirmationWindow` 仅保留源码，不进入运行路径 |
 | 相机选择 | `CameraSelectionWindow.xaml.cs` | 设备选择事件 | MainWindow 交给 `CameraCaptureService` |
 | 视觉缺陷结果 | `VisionDefectWindow.xaml`、`VisionDefectWindow.xaml.cs` | `ShowResult(imagePath, annotations)`、`SetRingInnerDiameter()`、`SetRingMeasurements()` | 显示指定 BMP 并叠加原图像素坐标框；尺寸区只在同一行以统一字号显示圆环内直径、圆环外直径、厚度，数值保留两位小数并使用 mm 单位；厚度为显示外径与显示内径之差的一半，中间计算量不在弹窗显示；滚轮缩放、拖动和平移由 `ZoomableImageViewport` 处理；窗口不调用检测 API 或 PLC，当前 TCP stop 消息不能提供标注框 |
 | 回放和数据 | `LoadDataWindow.xaml.cs`、`PlotWindow.xaml.cs`、`VariableWindow.xaml.cs` | 展示 / 用户交互 | 数据源分别由 TrialDataStore、LoadPlotController、DataAqc 提供 |

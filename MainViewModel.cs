@@ -222,6 +222,17 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(DisplayedRecipe));
     }
 
+    public void DisplayRecipeSpeed(float? speed)
+    {
+        _activeStageRecipe = speed.HasValue && SelectedRecipe != null ? SelectedRecipe.CloneForUser() : null;
+        if (_activeStageRecipe != null && speed.HasValue)
+        {
+            _activeStageRecipe.Speed = speed.Value;
+        }
+
+        OnPropertyChanged(nameof(DisplayedRecipe));
+    }
+
     public CameraDeviceDescriptor? SelectedCameraDevice
     {
         get => _selectedCameraDevice;
@@ -428,6 +439,28 @@ public sealed class MainViewModel : ObservableObject
             return false;
         }
     }
+
+    public async Task<bool> WriteSpeedAsync(float speed)
+    {
+        if (!float.IsFinite(speed) || speed <= 0f || !IsPlcConnected())
+        {
+            return false;
+        }
+
+        try
+        {
+            return await Task.Run(() =>
+            {
+                DataAqc.plc.WriteFloat(Address("速度设定"), speed);
+                return NearlyEqual(DataAqc.plc.ReadFloat(Address("速度设定")), speed, 0.001f);
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "速度设定写入失败：{0}", speed);
+            return false;
+        }
+    }
     public bool AddRecipe(string name, RecipeModel? templateRecipe = null)
     {
         name = name.Trim();
@@ -499,6 +532,8 @@ public sealed class MainViewModel : ObservableObject
         target.TensileDistanceLimit = source.TensileDistanceLimit;
         target.TensileForceLimit = source.TensileForceLimit;
         target.IsTwoStageSpeed = source.IsTwoStageSpeed;
+        target.TwoStageSwitchDistance = source.TwoStageSwitchDistance;
+        target.SecondStageSpeed = source.SecondStageSpeed;
         target.FirstStageParameters = source.FirstStageParameters?.Clone();
         target.SecondStageParameters = source.SecondStageParameters?.Clone();
     }

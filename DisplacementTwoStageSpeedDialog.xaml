@@ -1,0 +1,121 @@
+<Window x:Class="TensileNeW.DisplacementTwoStageSpeedDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="二段速配置"
+        Width="540"
+        Height="330"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource AppSurfaceBackgroundBrush}"
+        FontFamily="Microsoft YaHei">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="二段速配置"
+                   FontSize="20"
+                   FontWeight="Bold"
+                   Foreground="{DynamicResource AppMetricNameForegroundBrush}" />
+
+        <TextBlock Grid.Row="1"
+                   Margin="0,10,0,16"
+                   Text="试验使用当前配方的同一套参数；实时位移达到设定值后，仅切换速度。"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource AppMetricNameForegroundBrush}" />
+
+        <Grid Grid.Row="2" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="配方名称"
+                       VerticalAlignment="Center"
+                       HorizontalAlignment="Right"
+                       Margin="0,0,12,0"
+                       Foreground="{DynamicResource AppMetricNameForegroundBrush}" />
+            <TextBox x:Name="RecipeNameBox"
+                     Grid.Column="1"
+                     Height="34"
+                     Padding="8,0"
+                     VerticalContentAlignment="Center" />
+        </Grid>
+
+        <Grid Grid.Row="3" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="55" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="切换位移"
+                       VerticalAlignment="Center"
+                       HorizontalAlignment="Right"
+                       Margin="0,0,12,0"
+                       Foreground="{DynamicResource AppMetricNameForegroundBrush}" />
+            <TextBox x:Name="SwitchDistanceBox"
+                     Grid.Column="1"
+                     Height="34"
+                     Padding="8,0"
+                     VerticalContentAlignment="Center" />
+            <TextBlock Grid.Column="2"
+                       Text="mm"
+                       VerticalAlignment="Center"
+                       Margin="10,0,0,0"
+                       Foreground="{DynamicResource AppMetricNameForegroundBrush}" />
+        </Grid>
+
+        <Grid Grid.Row="4" VerticalAlignment="Top">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="55" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="切换后速度"
+                       VerticalAlignment="Center"
+                       HorizontalAlignment="Right"
+                       Margin="0,0,12,0"
+                       Foreground="{DynamicResource AppMetricNameForegroundBrush}" />
+            <TextBox x:Name="SecondSpeedBox"
+                     Grid.Column="1"
+                     Height="34"
+                     Padding="8,0"
+                     VerticalContentAlignment="Center" />
+            <TextBlock Grid.Column="2"
+                       Text="mm/s"
+                       VerticalAlignment="Center"
+                       Margin="10,0,0,0"
+                       Foreground="{DynamicResource AppMetricNameForegroundBrush}" />
+        </Grid>
+
+        <Grid Grid.Row="5" Margin="0,18,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="ErrorTextBlock"
+                       VerticalAlignment="Center"
+                       Margin="0,0,12,0"
+                       Foreground="#D32F2F"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource ButtonPrimary}"
+                        Content="保存"
+                        Width="88"
+                        Height="34"
+                        Margin="0,0,8,0"
+                        Click="Save_Click" />
+                <Button Content="取消"
+                        Width="88"
+                        Height="34"
+                        Click="Cancel_Click" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>
