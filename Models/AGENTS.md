@@ -4,7 +4,7 @@
 
 | 流程 | 文件 | 类 / 函数 | 修改边界 |
 |---|---|---|---|
-| 配置读写 | `RAM.cs`、`SettingModel.cs` | `RAM.Init()`、配置保存入口、`SettingModel` | 新字段兼容旧 `Setting.json` 和空值；SDK 相机默认连续保存间隔 `0.5` 秒、开机自动设置参数开启、曝光 `30000`、增益 `16`，默认值统一由 `SettingModel` 常量维护，已持久化的显式用户值不得覆盖；缺陷窗字段 `VisionRingInnerDiameterCorrectionThicknessMultiplier` 是单侧壁厚倍数，`t=(outer-inner)/2`，公式为 `outer-t*multiplier`；默认 `0.5` 表示扣除半个壁厚，范围 0–2；不得作为除数或直径偏移量；不将权限 / 试用状态混入用户设置 |
+| 配置读写 | `RAM.cs`、`SettingModel.cs` | `RAM.Init()`、配置保存入口、`SettingModel` | 新字段兼容旧 `Setting.json` 和空值；视觉软件开关默认开启，旧配置缺少 `VisionSoftwareEnabled` 时同样使用开启默认值，已持久化的显式用户值保持不变；SDK 相机默认连续保存间隔 `0.5` 秒、开机自动设置参数开启、曝光 `30000`、增益 `16`，默认值统一由 `SettingModel` 常量维护，已持久化的显式用户值不得覆盖；缺陷窗字段 `VisionRingInnerDiameterCorrectionThicknessMultiplier` 是单侧壁厚倍数，`t=(outer-inner)/2`，公式为 `outer-t*multiplier`；默认 `0.5` 表示扣除半个壁厚，范围 0–2；不得作为除数或直径偏移量；不将权限 / 试用状态混入用户设置 |
 | PLC 变量及采集 | `DataAqc.cs` | `InitVariables()`、`TryConnect()`、`Refresh()`、`StartConsumers()`、`ApplyBatchOnUiThread()`、`Enqueue()` | 真实 PLC 采样主链；不得在循环里加入非采集逻辑 |
 | PLC 快照和试验点 | `PLCVariable.cs`、`Loadmodel.cs` 及相关模型 | 属性与数据映射 | 维护寄存器地址、类型及五列原始数据语义 |
 | 配方 | `RecipeModel.cs` 及配方模型 | 模型属性 / 序列化 | 新二段速只序列化 `IsTwoStageSpeed`、`TwoStageSwitchDistance`、`SecondStageSpeed`，共享普通配方参数；旧两套参数字段 `JsonIgnore`。写 PLC 的协调逻辑位于 `MainViewModel` |

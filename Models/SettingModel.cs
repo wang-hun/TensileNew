@@ -15,6 +15,7 @@ namespace TensileNeW.Models
         public const bool DefaultVisionCameraAutoSetParameters = true;
         public const double DefaultVisionCameraExposure = 30000d;
         public const double DefaultVisionCameraGain = 16d;
+        public const bool DefaultVisionSoftwareEnabled = true;
         public const double DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier = 0.5d;
         public const string RuntimeDataSaveAlwaysYes = "始终是";
         public const string RuntimeDataSaveAskEveryTime = "每次询问";
@@ -109,7 +110,7 @@ namespace TensileNeW.Models
         public double VisionCameraExposure { get; set; } = DefaultVisionCameraExposure;
         public double VisionCameraGain { get; set; } = DefaultVisionCameraGain;
 
-        public bool VisionSoftwareEnabled { get; set; }
+        public bool VisionSoftwareEnabled { get; set; } = DefaultVisionSoftwareEnabled;
         public bool TwoStageAutomaticSwitch { get; set; } = true;
         public bool VisionTimingEnabled { get; set; } = true;
         public string VisionSoftwareHost { get; set; } = "127.0.0.1";

@@ -1466,6 +1466,14 @@ public partial class MainWindow : Window
             return;
         }
 
+        await _viewModel.RefreshRecipeParametersAsync();
+        if (generation != _displacementTwoStageGeneration ||
+            _displacementTwoStageState != DisplacementTwoStageState.SwitchingSpeed ||
+            !ReferenceEquals(run, _displacementTwoStageRun))
+        {
+            return;
+        }
+
         _viewModel.DisplayRecipeSpeed(run.SecondSpeed);
         _displacementTwoStageState = DisplacementTwoStageState.SecondSpeedActive;
         ShowSuccess($"实时位移已达到 {run.SwitchDistance:0.###} mm，速度已切换为 {run.SecondSpeed:0.###} mm/s。");

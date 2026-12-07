@@ -461,6 +461,36 @@ public sealed class MainViewModel : ObservableObject
             return false;
         }
     }
+
+    public async Task<bool> RefreshRecipeParametersAsync()
+    {
+        if (!IsPlcConnected())
+        {
+            return false;
+        }
+
+        try
+        {
+            float[] values = await Task.Run(() =>
+                DataAqc.plc.ReadFloats(Address("冲程压边力设定"), 16));
+
+            _variables["冲程压边力设定"].CurrentValue = values[0].ToString("F3");
+            _variables["闭环压边力设定"].CurrentValue = values[1].ToString("F3");
+            _variables["速度设定"].CurrentValue = values[2].ToString("F3");
+            _variables["拉伸位移上限"].CurrentValue = values[6].ToString("F3");
+            _variables["停机比例设定"].CurrentValue = values[8].ToString("F3");
+            _variables["拉伸力上限"].CurrentValue = values[9].ToString("F3");
+            _variables["停机延时设定"].CurrentValue =
+                ((ushort)(BitConverter.SingleToInt32Bits(values[5]) & 0xFFFF)).ToString();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "二段速切换后读取配方参数失败");
+            return false;
+        }
+    }
+
     public bool AddRecipe(string name, RecipeModel? templateRecipe = null)
     {
         name = name.Trim();
