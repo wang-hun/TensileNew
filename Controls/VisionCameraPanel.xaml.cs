@@ -257,7 +257,23 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (_centerDebugRequested) _centerDebugTimer.Start();
     }
 
-    public Task ActivateAsync() => RefreshDevicesAsync(autoConnectSavedDevice: true);
+    public async Task ActivateAsync(bool startCaptureWhenConnected = false)
+    {
+        await RefreshDevicesAsync(autoConnectSavedDevice: true);
+        if (!startCaptureWhenConnected || _service?.IsConnected != true || _service.IsCapturing)
+        {
+            return;
+        }
+
+        try
+        {
+            await EnsureCaptureAsync();
+        }
+        catch (Exception exception)
+        {
+            SetStatus($"自动开始实时采集失败：{exception.Message}");
+        }
+    }
 
     public async ValueTask ReleaseAsync()
     {
@@ -313,16 +329,15 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 return;
             }
 
-            if (preferredDevice is null)
+            if (autoConnectSavedDevice)
+            {
+                await ConnectSelectedDeviceAsync(isAutomatic: true);
+            }
+            else if (preferredDevice is null)
             {
                 ConnectionStatusText.Text = "请选择相机并连接";
                 ImageHintText.Text = "已发现相机，请确认上方选中的设备并点击“连接相机”。";
                 return;
-            }
-
-            if (autoConnectSavedDevice)
-            {
-                await ConnectSelectedDeviceAsync(isAutomatic: true);
             }
             else
             {
@@ -408,10 +423,29 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             }
             await ReadParametersAsync(!autoSetAttempted);
             await StartCenterDebugCaptureIfReadyAsync();
+            string? captureStartFailureMessage = null;
+            try
+            {
+                await EnsureCaptureAsync();
+            }
+            catch (Exception captureException)
+            {
+                captureStartFailureMessage = captureException.Message;
+                SetStatus($"自动开始实时采集失败：{captureException.Message}");
+            }
             _parameterTimer.Start();
             UpdateControlAvailability();
-            ImageHintText.Text = "相机已连接，点击“开始实时采集”显示实时画面。";
-            ImageHintPanel.Visibility = Visibility.Visible;
+            if (_service?.IsCapturing == true)
+            {
+                ImageHintPanel.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                ImageHintText.Text = captureStartFailureMessage is null
+                    ? "相机已连接，点击“开始实时采集”显示实时画面。"
+                    : $"相机已连接，但实时采集启动失败：{captureStartFailureMessage}。请点击“开始实时采集”重试。";
+                ImageHintPanel.Visibility = Visibility.Visible;
+            }
         }
         catch (Exception exception)
         {

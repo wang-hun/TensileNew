@@ -378,6 +378,12 @@ public partial class MainWindow : Window
         ChartHintPanel.Visibility = _viewModel.Setting.HideChartHintOnStartup
             ? Visibility.Collapsed
             : Visibility.Visible;
+        if (_newVisionProcessingService.IsEnabled)
+        {
+            ChartModeButton.IsChecked = false;
+            CameraModeButton.IsChecked = true;
+            SetAnalysisMode(showCamera: true);
+        }
         DataAqc.LoadDataBatchChanged += _ =>
         {
             RefreshPlot(autoScale: true);
@@ -390,7 +396,7 @@ public partial class MainWindow : Window
 
         if (_newVisionProcessingService.IsEnabled && _visionCameraAvailable)
         {
-            await VisionCameraPanel.ActivateAsync();
+            await VisionCameraPanel.ActivateAsync(startCaptureWhenConnected: true);
             await ApplyVisionCenterDebugSettingAsync();
         }
 
