@@ -94,7 +94,12 @@ public sealed class BackgroundStartupWaitWindow : IDisposable
     {
         try
         {
-            StartupWaitWindow window = new(_waitText, _showHint);
+            // This ownerless window runs on another UI thread; activating it would
+            // break focus restoration for an already-visible result window.
+            StartupWaitWindow window = new(_waitText, _showHint)
+            {
+                ShowActivated = false
+            };
             _window = window;
             window.Closed += (_, _) => Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
             window.Show();
