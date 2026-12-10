@@ -19,9 +19,13 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
     });
     private readonly Thread _writerThread;
     private long _fileSequence;
+    private string? _trialSerialNumber;
+    private DateTime? _trialStartedAt;
+    private bool _hasCollectionStarted;
 
     public VisionImageSaveQueue()
     {
+        DataAqc.DataCollectionStarted += OnDataCollectionStarted;
         _writerThread = new Thread(ImageWriterLoop)
         {
             IsBackground = true,
@@ -54,13 +58,28 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        DataAqc.DataCollectionStarted -= OnDataCollectionStarted;
         _requests.Writer.TryComplete();
         await Task.Run(_writerThread.Join).ConfigureAwait(false);
     }
 
+    private void OnDataCollectionStarted()
+    {
+        if (_hasCollectionStarted && !DataAqc.CurrentCollectionWasReset) return;
+
+        _trialSerialNumber = SNModel.GetSn();
+        _trialStartedAt = DateTime.Now;
+        Interlocked.Exchange(ref _fileSequence, 0);
+        _hasCollectionStarted = true;
+    }
+
     private SaveRequest CreateRequest(BitmapSource image, string directory, string? latestPath, Action? latestSaved, Func<bool>? mayPublish, Action<Exception>? latestFailed, Action? latestPublishing, Func<string, Task>? nativeSave)
     {
-        string filePath = Path.Combine(directory, $"相机_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Interlocked.Increment(ref _fileSequence):D6}.bmp");
+        _trialSerialNumber ??= SNModel.GetSn();
+        _trialStartedAt ??= DateTime.Now;
+        long imageNumber = Interlocked.Increment(ref _fileSequence);
+        string filePath = Path.Combine(directory,
+            $"{_trialSerialNumber}_{_trialStartedAt:yyyyMMdd_HHmmss}_相机_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{imageNumber:D6}.bmp");
         TaskCompletionSource<string> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
         return new SaveRequest(image, filePath, result, latestPath, latestSaved, mayPublish, latestFailed, latestPublishing, nativeSave, RAM.SettingModel?.VisionTimingEnabled != false ? Stopwatch.GetTimestamp() : 0, false);
     }
