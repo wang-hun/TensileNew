@@ -83,6 +83,67 @@ public static class TestReportService
 
         using var stream = File.Create(fileName);
         document.Write(stream);
+
+        SaveFullResolutionAnnotatedCameraImage(fileName, cameraImagePath, defectAnnotations);
+    }
+
+    private static void SaveFullResolutionAnnotatedCameraImage(
+        string reportPath,
+        string? cameraImagePath,
+        IReadOnlyList<VisionDefectAnnotation>? defects)
+    {
+        if (string.IsNullOrWhiteSpace(cameraImagePath) ||
+            !File.Exists(cameraImagePath) ||
+            defects is not { Count: > 0 })
+        {
+            return;
+        }
+
+        try
+        {
+            using var imageStream = new FileStream(
+                cameraImagePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            BitmapDecoder decoder = BitmapDecoder.Create(
+                imageStream,
+                BitmapCreateOptions.PreservePixelFormat,
+                BitmapCacheOption.OnLoad);
+            BitmapSource source = decoder.Frames[0];
+            if (source.CanFreeze) source.Freeze();
+
+            var drawing = new DrawingVisual();
+            using (DrawingContext context = drawing.RenderOpen())
+            {
+                context.DrawImage(source, new Rect(0, 0, source.PixelWidth, source.PixelHeight));
+                foreach (VisionDefectAnnotation defect in defects)
+                {
+                    DrawDefectAnnotation(context, defect);
+                }
+            }
+
+            var renderedImage = new RenderTargetBitmap(
+                source.PixelWidth,
+                source.PixelHeight,
+                96,
+                96,
+                PixelFormats.Pbgra32);
+            renderedImage.Render(drawing);
+            renderedImage.Freeze();
+
+            var bmpEncoder = new BmpBitmapEncoder();
+            bmpEncoder.Frames.Add(BitmapFrame.Create(renderedImage));
+            string annotatedImagePath = Path.Combine(
+                Path.GetDirectoryName(Path.GetFullPath(reportPath))!,
+                $"{Path.GetFileNameWithoutExtension(reportPath)}_缺陷标记.bmp");
+            using var outputStream = File.Create(annotatedImagePath);
+            bmpEncoder.Save(outputStream);
+        }
+        catch (Exception exception)
+        {
+            Logger.Warn(exception, "报告的原分辨率缺陷标记图无法保存；报告文档已按原流程生成。");
+        }
     }
 
     private static void ConfigurePage(XWPFDocument document)
