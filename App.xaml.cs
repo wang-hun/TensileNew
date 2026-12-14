@@ -90,10 +90,26 @@ public partial class App : Application
             await waitWindow.SetWaitTextAsync("正在扫描摄像头设备，请稍后...");
             CameraStartupResult cameraStartupResult = await Task.Run(ScanCameraDevicesAsync);
 
+            await waitWindow.SetWaitTextAsync("正在准备工业相机 SDK，请稍后...");
+            VisionCameraSdkSelection cameraSdk = VisionCameraSdkResolver.Resolve();
+            IVisionCameraService? visionCameraService = null;
+            if (cameraSdk.Factory is { } cameraFactory)
+            {
+                try
+                {
+                    visionCameraService = await Task.Run(cameraFactory.Create);
+                }
+                catch (Exception exception)
+                {
+                    Logger.Warn(exception, "相机 SDK 初始化失败。");
+                    cameraSdk = cameraSdk with { Factory = null, Error = $"{cameraSdk.BrandName} SDK 初始化失败，请检查 SDK 安装。" };
+                }
+            }
+
             await waitWindow.SetWaitTextAsync("GENBON");
             await Task.WhenAll(minimumStartupDelayTask, Task.Delay(TimeSpan.FromMilliseconds(800)));
 
-            MainWindow mainWindow = new(connected, cameraStartupResult)
+            MainWindow mainWindow = new(connected, cameraStartupResult, cameraSdk.BrandName, visionCameraService, cameraSdk.Error)
             {
                 HasMissingManualOffice = manualStartupResult.HasMissingOffice
             };
@@ -104,6 +120,10 @@ public partial class App : Application
 
             mainWindow.Show();
             ShutdownMode = ShutdownMode.OnMainWindowClose;
+            if (cameraSdk.Error is not null)
+            {
+                _ = Dispatcher.BeginInvoke(() => HandyMessageBox.Error(cameraSdk.Error, "相机 SDK 不可用"));
+            }
 
             if (ShouldShowTrialStartupNotice())
             {

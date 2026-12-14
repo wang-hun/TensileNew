@@ -355,7 +355,7 @@ dotnet build .\TensileNeW.csproj
 
 ## 摄像头采集和预览
 
-摄像头功能使用 Windows 官方 WinRT API，不引入第三方摄像头库。核心封装在 `Services/CameraCaptureService.cs`：
+普通 USB 摄像头预览继续使用 Windows 官方 WinRT API；工业相机 SDK 是与之并列的独立接入，不得把工业相机代码接入 PLC、视觉软件通信或试验识别流程。WinRT 预览核心封装在 `Services/CameraCaptureService.cs`：
 
 - 设备枚举使用 `DeviceInformation.FindAllAsync(DeviceClass.VideoCapture)`，配置保存设备 `Id` 和 `Name`。
 - 连接使用 `MediaCapture.InitializeAsync()`，通过 `MediaCaptureInitializationSettings.VideoDeviceId` 指定已选择设备。
@@ -369,6 +369,10 @@ dotnet build .\TensileNeW.csproj
 首次选择摄像头的 `CameraSelectionWindow` 必须沿用 HandyControl `Dialog.Show` 的弹窗风格，并在下拉框下方提供小预览画面。该预览必须借用主窗口持有的唯一 `CameraCaptureService` 实例，下拉框切换时异步切换同一条连接；用户确认后主窗口直接接管这条已打开连接，不允许释放后再重连，也不允许创建第二个摄像头服务实例与正式预览争用同一个摄像头。
 
 摄像头采集和 UI 刷新必须保持异步，不要在 UI 线程同步等待 `MediaCapture.InitializeAsync()`、`MediaFrameReader.StartAsync()` 或帧读取。摄像头连接失败不能影响 `DataAqc.Refresh()`、PLC 自动重连、曲线刷新和试验数据采集。
+
+工业相机 SDK 接入位于 `Services/VisionCameraContracts.cs`、`VisionCameraSdkSelection.cs`、`MvsCameraSdkService.cs`、`DahengCameraSdkService.cs`，供应商托管 SDK 放在 `CameraSdk/MVS/` 与 `CameraSdk/Daheng/`。`App.Application_Startup()` 解析 `SettingModel.VisionCameraBrand` 并创建唯一服务实例，`MainWindow` 负责释放；主页曲线区域的 `Controls/VisionCameraPanel` 负责设备刷新 / 连接、曝光与增益、实时采集、图像缩放平移、单张 / 连续图片保存及保存目录。其品牌、设备、参数和保存偏好独立保存在 `Setting.json` 的 `VisionCamera*` 字段。修改 SDK 帧回调、线程、native 图像保存或服务释放时，保持 UI 与 SDK 调用异步，禁止同一服务重复创建或遗漏释放。
+
+工业相机面板不依赖“新视觉”运行开关；其连接、预览和人工保存可独立于 PLC 运行。不得把 TCP/HTTP 视觉软件接口、识别程序宿主、缺陷窗、缺陷结果、试验中自动识别 / 停机或二段速识别编入此接入链路。图像保存由 `VisionImageSaveQueue` 后台串行写盘；命名不得依赖试验开始事件或试验识别状态。
 
 ### 帧管线性能约束
 

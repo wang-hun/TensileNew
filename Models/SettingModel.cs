@@ -11,6 +11,10 @@ namespace TensileNeW.Models
 {
     public class SettingModel: ObservableObject
     { 
+        public const double DefaultVisionCameraSaveIntervalSeconds = 0.5d;
+        public const bool DefaultVisionCameraAutoSetParameters = true;
+        public const double DefaultVisionCameraExposure = 30000d;
+        public const double DefaultVisionCameraGain = 16d;
         public const string RuntimeDataSaveAlwaysYes = "始终是";
         public const string RuntimeDataSaveAskEveryTime = "每次询问";
         public const string RuntimeDataSaveAlwaysNo = "始终否";
@@ -88,6 +92,15 @@ namespace TensileNeW.Models
             get => _CameraDeviceName;
             set => SetProperty(ref _CameraDeviceName, value);
         }
+
+        public string VisionCameraBrand { get; set; } = "MVS";
+        public string VisionCameraDeviceId { get; set; } = string.Empty;
+        public string VisionCameraDeviceName { get; set; } = string.Empty;
+        public string VisionCameraSavePath { get; set; } = string.Empty;
+        public double VisionCameraSaveIntervalSeconds { get; set; } = DefaultVisionCameraSaveIntervalSeconds;
+        public bool VisionCameraAutoSetParameters { get; set; } = DefaultVisionCameraAutoSetParameters;
+        public double VisionCameraExposure { get; set; } = DefaultVisionCameraExposure;
+        public double VisionCameraGain { get; set; } = DefaultVisionCameraGain;
 
         public bool NewVisionProcessingIncluded { get; set; }
 

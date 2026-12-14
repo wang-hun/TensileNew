@@ -206,6 +206,24 @@ namespace TensileNeW.Models
 
             SettingModel.CameraDeviceId ??= string.Empty;
             SettingModel.CameraDeviceName ??= string.Empty;
+            SettingModel.VisionCameraBrand = SettingModel.VisionCameraBrand is "MVS" or "Daheng"
+                ? SettingModel.VisionCameraBrand
+                : "MVS";
+            SettingModel.VisionCameraDeviceId ??= string.Empty;
+            SettingModel.VisionCameraDeviceName ??= string.Empty;
+            SettingModel.VisionCameraSavePath ??= string.Empty;
+            if (!double.IsFinite(SettingModel.VisionCameraSaveIntervalSeconds) || SettingModel.VisionCameraSaveIntervalSeconds <= 0)
+            {
+                SettingModel.VisionCameraSaveIntervalSeconds = SettingModel.DefaultVisionCameraSaveIntervalSeconds;
+            }
+            if (!double.IsFinite(SettingModel.VisionCameraExposure) || SettingModel.VisionCameraExposure < 0)
+            {
+                SettingModel.VisionCameraExposure = SettingModel.DefaultVisionCameraExposure;
+            }
+            if (!double.IsFinite(SettingModel.VisionCameraGain) || SettingModel.VisionCameraGain < 0)
+            {
+                SettingModel.VisionCameraGain = SettingModel.DefaultVisionCameraGain;
+            }
             SettingModel.AnnotationName ??= string.Empty;
             SettingModel.AnnotationContent ??= string.Empty;
             SettingModel.VisionDeviceIp ??= "127.0.0.1";

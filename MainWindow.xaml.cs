@@ -96,6 +96,8 @@ public partial class MainWindow : Window
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
     private readonly bool _connectedAtStartup;
     private readonly CameraStartupResult _cameraStartupResult;
+    private readonly string _cameraSdkError;
+    private readonly IVisionCameraService? _visionCameraService;
     private readonly MainViewModel _viewModel;
     private VariableWindow? _variableWindow;
     private LoadDataWindow? _loadDataWindow;
@@ -111,6 +113,8 @@ public partial class MainWindow : Window
     private bool _runtimeDataDeletePromptHandled;
     private bool _runtimeDataDeletePromptShouldDelete;
     private bool _isCameraReconnectRunning;
+    private bool _cameraAnalysisModeActive;
+    private Visibility _chartHintVisibilityBeforeCamera;
     private bool _autoSavePromptOpen;
     private bool _lastPlcConnected;
     private readonly LoadPlotController _loadPlotController;
@@ -167,10 +171,13 @@ public partial class MainWindow : Window
         new("全部页", true)
     ];
 
-    public MainWindow(bool connectedAtStartup, CameraStartupResult? cameraStartupResult = null)
+    public MainWindow(bool connectedAtStartup, CameraStartupResult? cameraStartupResult = null,
+        string cameraSdkBrand = "相机", IVisionCameraService? visionCameraService = null, string? cameraSdkError = null)
     {
         _connectedAtStartup = connectedAtStartup;
         _cameraStartupResult = cameraStartupResult ?? new CameraStartupResult([], null, null, null);
+        _visionCameraService = visionCameraService;
+        _cameraSdkError = cameraSdkError ?? string.Empty;
         _cameraCaptureService = _cameraStartupResult.CaptureService;
         _viewModel = new MainViewModel(_cameraStartupResult.Devices);
         _autoTrackLatestPoint = _viewModel.Setting.AutoTrackLatestPoint;
@@ -178,6 +185,9 @@ public partial class MainWindow : Window
         _viewModel.RecipeWritten += name => Dispatcher.Invoke(() => ShowSuccess($"切换配方成功：{name}"));
         DataContext = _viewModel;
         InitializeComponent();
+        ConfigureVisionCameraPanel(cameraSdkBrand);
+        AnalysisModeSwitch.Visibility = Visibility.Visible;
+        CameraModeButton.IsEnabled = _visionCameraService is not null;
         InitializeDacuButton();
         bool newVisionIncluded = NewVisionProcessingService.IsIncludedByPackage;
         NewVisionProcessingPanel.Visibility = newVisionIncluded ? Visibility.Visible : Visibility.Collapsed;
@@ -210,6 +220,44 @@ public partial class MainWindow : Window
         HelpSearchModeComboBox.SelectedIndex = 1;
         UpdateHelpZoomText();
         InitializeCameraPreview();
+    }
+
+    private void ConfigureVisionCameraPanel(string brandName)
+    {
+        VisionCameraPanel.SetBrand(brandName);
+        if (_visionCameraService is null)
+        {
+            VisionCameraPanel.SetUnavailable(string.IsNullOrWhiteSpace(_cameraSdkError)
+                ? "相机 SDK 未初始化。"
+                : _cameraSdkError);
+            return;
+        }
+
+        VisionCameraPanel.Configure(
+            _visionCameraService,
+            new VisionCameraPreferences(
+                _viewModel.Setting.VisionCameraDeviceId,
+                _viewModel.Setting.VisionCameraDeviceName,
+                _viewModel.Setting.VisionCameraSavePath,
+                _viewModel.Setting.VisionCameraSaveIntervalSeconds),
+            preferences =>
+            {
+                _viewModel.Setting.VisionCameraDeviceId = preferences.DeviceId;
+                _viewModel.Setting.VisionCameraDeviceName = preferences.DeviceName;
+                _viewModel.Setting.VisionCameraSavePath = preferences.SavePath;
+                _viewModel.Setting.VisionCameraSaveIntervalSeconds = preferences.SaveIntervalSeconds;
+                _viewModel.SaveSettings();
+            },
+            _viewModel.Setting.VisionCameraAutoSetParameters,
+            _viewModel.Setting.VisionCameraExposure,
+            _viewModel.Setting.VisionCameraGain,
+            (enabled, exposure, gain) =>
+            {
+                _viewModel.Setting.VisionCameraAutoSetParameters = enabled;
+                _viewModel.Setting.VisionCameraExposure = exposure;
+                _viewModel.Setting.VisionCameraGain = gain;
+                _viewModel.SaveSettings();
+            });
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -291,6 +339,7 @@ public partial class MainWindow : Window
     {
         Logger.Info("启动程序");
         InitializePlot();
+        _ = VisionCameraPanel.ActivateAsync(startCaptureWhenConnected: true);
         ChartHintPanel.Visibility = _viewModel.Setting.HideChartHintOnStartup
             ? Visibility.Collapsed
             : Visibility.Visible;
@@ -460,6 +509,7 @@ public partial class MainWindow : Window
         _plotWindow?.Close();
         _cameraPreviewWindow?.Close();
         ReleaseCameraInBackground();
+        _ = ReleaseVisionCameraInBackgroundAsync();
         CloseManualXpsDocument();
         _viewModel.LoadItems.ListChanged -= LoadItems_ListChanged;
         DataAqc.UiBatchApplied -= OnUiBatchApplied;
@@ -474,6 +524,63 @@ public partial class MainWindow : Window
             TrialDataStore.TryDeleteDatabaseFile();
         }
         Logger.Info("关闭程序");
+    }
+
+    private async Task ReleaseVisionCameraInBackgroundAsync()
+    {
+        try
+        {
+            await VisionCameraPanel.ReleaseAsync();
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "释放工业相机失败。");
+        }
+    }
+
+    private void ChartMode_Click(object sender, RoutedEventArgs e)
+    {
+        ChartModeButton.IsChecked = true;
+        CameraModeButton.IsChecked = false;
+        SetAnalysisMode(showCamera: false);
+    }
+
+    private async void CameraMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (_visionCameraService is null)
+        {
+            ChartMode_Click(sender, e);
+            ShowWarning("相机 SDK 不可用，请检查 SDK 安装。 ");
+            return;
+        }
+
+        ChartModeButton.IsChecked = false;
+        CameraModeButton.IsChecked = true;
+        SetAnalysisMode(showCamera: true);
+        await VisionCameraPanel.ActivateAsync();
+    }
+
+    private void SetAnalysisMode(bool showCamera)
+    {
+        if (showCamera && !_cameraAnalysisModeActive)
+        {
+            _chartHintVisibilityBeforeCamera = ChartHintPanel.Visibility;
+        }
+
+        LoadPlot.Visibility = showCamera ? Visibility.Collapsed : Visibility.Visible;
+        ChartSettingsButton.Visibility = showCamera ? Visibility.Collapsed : Visibility.Visible;
+        ChartHintButton.Visibility = showCamera ? Visibility.Collapsed : Visibility.Visible;
+        if (showCamera)
+        {
+            ChartHintPanel.Visibility = Visibility.Collapsed;
+        }
+        else if (_cameraAnalysisModeActive)
+        {
+            ChartHintPanel.Visibility = _chartHintVisibilityBeforeCamera;
+        }
+
+        VisionCameraPanel.Visibility = showCamera ? Visibility.Visible : Visibility.Collapsed;
+        _cameraAnalysisModeActive = showCamera;
     }
 
     private bool ShouldPromptRuntimeDataSaveOnExit()

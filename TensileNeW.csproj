@@ -17,11 +17,30 @@
     <FileVersion>2.3.7.2611</FileVersion>
     <InformationalVersion>V2.3.7.2611 B</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <CameraSdkBrand Condition="'$(CameraSdkBrand)' == ''">Both</CameraSdkBrand>
+    <DefineConstants Condition="'$(CameraSdkBrand)' == 'MVS'">$(DefineConstants);CAMERA_MVS_ONLY</DefineConstants>
+    <DefineConstants Condition="'$(CameraSdkBrand)' == 'Daheng'">$(DefineConstants);CAMERA_DAHENG_ONLY</DefineConstants>
+    <DefineConstants Condition="'$(CameraSdkBrand)' == 'Both'">$(DefineConstants);CAMERA_BOTH</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <Using Remove="System.Drawing" />
     <Using Remove="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Services\MvsCameraSdkService.cs" Condition="'$(CameraSdkBrand)' == 'Daheng'" />
+    <Compile Remove="Services\DahengCameraSdkService.cs" Condition="'$(CameraSdkBrand)' == 'MVS'" />
+    <Content Remove="CameraSdk\**\*" />
+    <None Remove="CameraSdk\**\*" />
+    <Reference Include="MVSDK_Net" Condition="'$(CameraSdkBrand)' != 'Daheng'">
+      <HintPath>CameraSdk\MVS\MVSDK_Net.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="GxIAPINET" Condition="'$(CameraSdkBrand)' != 'MVS'">
+      <HintPath>CameraSdk\Daheng\GxIAPINET.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>

@@ -53,6 +53,24 @@
         </DataTrigger>
       </Style.Triggers>
     </Style>
+    <Style x:Key="AnalysisModeToggleButtonStyle" TargetType="ToggleButton">
+      <Setter Property="Width" Value="70" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="Background" Value="{DynamicResource AppSurfaceBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppMetricNameForegroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppLayoutBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Style.Triggers>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter Property="Background" Value="#1677FF" />
+          <Setter Property="Foreground" Value="White" />
+          <Setter Property="BorderBrush" Value="#1677FF" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
     <Style x:Key="HelpNavButtonStyle" TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
       <Style.Triggers>
         <DataTrigger Binding="{Binding CurrentPage}" Value="Help">
@@ -392,7 +410,20 @@
               <ColumnDefinition Width="100" />
               <ColumnDefinition Width="110" />
             </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" />
+            <StackPanel x:Name="AnalysisModeSwitch" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+              <ToggleButton x:Name="ChartModeButton" Style="{StaticResource AnalysisModeToggleButtonStyle}" IsChecked="True" Click="ChartMode_Click" hc:BorderElement.CornerRadius="4,0,0,4">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <iconPacks:PackIconMaterialDesign Kind="AutoGraph" Width="15" Height="15" Margin="0,0,4,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                  <TextBlock Text="曲线图" VerticalAlignment="Center" />
+                </StackPanel>
+              </ToggleButton>
+              <ToggleButton x:Name="CameraModeButton" Style="{StaticResource AnalysisModeToggleButtonStyle}" IsChecked="False" Click="CameraMode_Click" hc:BorderElement.CornerRadius="0,4,4,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <iconPacks:PackIconMingCuteIcons Kind="Camera2AiLine" Width="15" Height="15" Margin="0,0,4,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                  <TextBlock Text="相机" VerticalAlignment="Center" />
+                </StackPanel>
+              </ToggleButton>
+            </StackPanel>
             <Button x:Name="ReconnectButton" Grid.Column="2" Style="{StaticResource HeaderReconnectButtonStyle}" Click="Reconnect_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True">
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <iconPacks:PackIconIonicons Kind="GitNetworkiOS" Width="16" Height="16" Margin="0,0,5,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
@@ -843,6 +874,7 @@
           <Border BorderBrush="Transparent" BorderThickness="0" Background="{DynamicResource AppHomeCenterBackgroundBrush}" Margin="8">
             <Grid>
               <sp:WpfPlot x:Name="LoadPlot" Margin="8" Background="{DynamicResource AppSurfaceBackgroundBrush}" />
+              <controls:VisionCameraPanel x:Name="VisionCameraPanel" Visibility="Collapsed" Panel.ZIndex="5" />
               <Button x:Name="ChartSettingsButton" Width="31.5" Height="31.5" Margin="0,2.75,45,0" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" ToolTip="曲线图设置" Click="ChartSettingsButton_Click">
                 <iconPacks:PackIconForkAwesome Kind="Cogs" Width="22" Height="22" Foreground="{DynamicResource AppMetricValueForegroundBrush}" />
               </Button>

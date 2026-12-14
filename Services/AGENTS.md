@@ -6,7 +6,8 @@
 |---|---|---|---|
 | 曲线 | `LoadPlotController.cs` / `LoadPlotController` | 初始化、`Refresh()`、`Reset()`、`AutoScaleWhileCollecting()` | 主窗与独立曲线窗沿现有事件链；不从调试代码手动 AutoScale |
 | 网络地址探测 | `NetworkAdapterProbeService.cs` / `NetworkAdapterProbeService` | 候选有线网卡地址添加 / 回滚 | 提权进程只管理临时 IP，不连接 PLC；只移除本次新增地址；跳过 Wi-Fi |
-| 摄像头 | `CameraCaptureService.cs` / `CameraCaptureService` | 设备枚举、启动、帧回调、释放 | 异步释放；主窗口只订阅帧与错误并显示 |
+| 普通摄像头 | `CameraCaptureService.cs` / `CameraCaptureService` | WinRT 设备枚举、启动、帧回调、释放 | 异步释放；主窗口只订阅帧与错误并显示；遵守根指南帧管线性能和自适应分辨率契约 |
+| 工业相机 SDK | `VisionCameraContracts.cs`、`VisionCameraSdkSelection.cs`、`MvsCameraSdkService.cs`、`DahengCameraSdkService.cs`、`VisionImageSaveQueue.cs` | SDK 选择、设备连接、参数、帧回调、人工图片保存、释放 | 独立于 WinRT 相机、新视觉软件通信、PLC 和试验识别；主窗口持有唯一服务实例并负责异步释放；图像保存不依赖试验状态 |
 | 新视觉 / 二段速设备 | `NewVisionProcessingService.cs`、`VisionDeviceClient.cs`、`VisionDetectionController.cs` | 连接、检测、释放 | 与 PLC 采集分离；窗口负责提示和 UI 状态 |
 | 实时 / 回放数据 | `TrialDataStore.cs` / `TrialDataStore` | 入队、试验分组、回放、临时库清理 | `DataAqc.Enqueue()` 是实时持久化接入点；调试辅助不得另写数据库 |
 | 报告 | `TestReportService.cs` / `TestReportService` | 报告文档生成 | 算法整合导出不得替换报告原始曲线截图 |

@@ -13,7 +13,7 @@
 | 网络探测 / 重连 | `MainWindow.Network.cs` | `RunNetworkProbeAndReconnectAsync()`、`TryConnectWithRetriesAsync()`、`ProbeNetwork*()` | PLC TCP 连接必须由主进程持有；重试、超时和自动重连暂停见 `../Services/AGENTS.md` |
 | 数值输入校验 | `MainWindow.InputValidation.cs` | `DecimalBox_*()`、`ShutdownRatioBox_*()`、`TryNormalizeDecimalInput()` | 只负责 UI 规范化和错误样式，不在此处写 PLC |
 | 曲线和表格 | `../MainWindow.xaml.cs` | `InitializePlot()`、`ResetPlot()`、`RefreshPlot()`、`OpenPlotWindow()`、`LoadItems_ListChanged()`、`ScrollMainLoadDataToLatest()` | `LoadPlotController` 是绘图状态所有者；禁止主窗体绕过控制器管理曲线系列 |
-| 摄像头预览 | `../MainWindow.xaml.cs` | `InitializeCameraPreview()`、`InitializeCameraAfterMainWindowShownAsync()`、`ApplySelectedCameraAsync()`、`ReleaseCameraInBackground()` | 生命周期由 `CameraCaptureService` 管理；详见 `../Services/AGENTS.md` |
+| 摄像头预览 | `../MainWindow.xaml.cs` | `InitializeCameraPreview()`、`InitializeCameraAfterMainWindowShownAsync()`、`ApplySelectedCameraAsync()`、`ReleaseCameraInBackground()`、`ConfigureVisionCameraPanel()`、`SetAnalysisMode()` | WinRT 与工业 SDK 为两条独立相机服务；曲线 / 相机页签只切换内容显示，不依赖新视觉开关；窗口关闭时释放两条服务；详见 `../Services/AGENTS.md` |
 | 试验控制 / 复位 | `../MainWindow.xaml.cs` | `StartTensile_Click()`、`Stop_Click()`、`Reset_Click()`、`PerformDataResetAsync()`、`OnTrialDataCleared()` | PLC 命令交给 `MainViewModel`；二段速状态转换保持在窗口协调层 |
 | 二段速 | `../MainWindow.xaml.cs` | `TwoStageSpeed_Click()`、`SwitchToSecondStageAsync()`、`SwitchToFirstStageAsync()`、`ShowTwoStagePrompt()`、`RestoreTwoStageAutoResetSetting()` | 检查自动复位、序列号和采集结束自动保存交互 |
 | 配方与设置 | `../MainWindow.xaml.cs` | `WriteRecipe_Click()`、`AddRecipe_Click()`、`DeleteRecipe_Click()`、`SaveSettings_Click()` | 写入和持久化归 `MainViewModel` / `RAM` |
