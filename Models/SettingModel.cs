@@ -13,7 +13,7 @@ namespace TensileNeW.Models
     { 
         public const double DefaultVisionCameraSaveIntervalSeconds = 0.5d;
         public const bool DefaultVisionCameraAutoSetParameters = true;
-        public const double DefaultVisionCameraExposure = 30000d;
+        public const double DefaultVisionCameraExposure = 1000d;
         public const double DefaultVisionCameraGain = 16d;
         public const string RuntimeDataSaveAlwaysYes = "始终是";
         public const string RuntimeDataSaveAskEveryTime = "每次询问";
