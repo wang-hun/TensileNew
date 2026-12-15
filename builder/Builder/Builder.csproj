@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.14393.0</SupportedOSPlatformVersion>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -10,6 +12,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\Services\TrialPackageConfiguration.cs" Link="TrialPackageConfiguration.cs" />
+    <Compile Include="..\..\ShapeTemplateConsumer\ShapeTemplatePackage.cs" Link="ShapeTemplatePackage.cs" />
+    <Compile Include="..\..\ShapeTemplateConsumer\ShapeTemplatePackageFile.cs" Link="ShapeTemplatePackageFile.cs" />
     <Compile Remove="manuals\**" />
     <EmbeddedResource Remove="manuals\**" />
     <None Remove="manuals\**" />

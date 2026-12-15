@@ -2,7 +2,7 @@
 
 这是当前分支专属的消费端模块，不是 DICE 工作区功能，也不是类库/DLL 项目。产品主程序通过 `IShapeTemplateConsumer` / `IShapeTemplateSession` 接口使用它；模块外不得直接调用检测器或包解析器。模块约束和跨分支保留规则见本目录 `AGENTS.md`。
 
-产品主项目引用版本一致的 `OpenCvSharp4` 与 `OpenCvSharp4.runtime.win`。builder 以 win-x64、自包含、单文件方式发布，并启用 native library 自解压，因此 OpenCV native 运行库嵌入 EXE；不应在 EXE 旁生成散落 DLL。外部 `.dctemplate.zip` 模板由 builder/InstallerBuilder 控制台询问路径，验证固定包结构后放入发布目录的 `ShapeTemplates/` 子目录。
+产品主项目引用版本一致的 `OpenCvSharp4` 与 `OpenCvSharp4.runtime.win`。builder 以 win-x64、自包含、单文件方式发布，并启用 native library 自解压，因此 OpenCV native 运行库嵌入 EXE；不应在 EXE 旁生成散落 DLL。附加调试器启动产品时，模块会弹出原生文件选择窗口并立即打开所选 `.dctemplate.zip` 会话；发布程序自动加载 `ShapeTemplates/` 中唯一的模板包。builder/InstallerBuilder 先在控制台询问是否导入，选择 `Y` 后弹出相同文件选择器，验证固定包结构后把模板放入发布目录的 `ShapeTemplates/` 子目录。
 
 ```csharp
 using ShapeTemplateIntegration;

@@ -121,6 +121,7 @@ public partial class MainWindow : Window
     private readonly LoadPlotController _loadPlotController;
     private readonly NewVisionProcessingService _newVisionProcessingService;
     private readonly IShapeTemplateConsumer _shapeTemplateConsumer;
+    private readonly IShapeTemplateSession? _shapeTemplateSession;
     private readonly SemaphoreSlim _twoStageTransitionLock = new(1, 1);
     private TwoStageTrialState _twoStageState;
     private bool? _twoStagePreviousAutoReset;
@@ -174,7 +175,8 @@ public partial class MainWindow : Window
     ];
 
     public MainWindow(bool connectedAtStartup, CameraStartupResult? cameraStartupResult = null,
-        string cameraSdkBrand = "相机", IVisionCameraService? visionCameraService = null, string? cameraSdkError = null)
+        string cameraSdkBrand = "相机", IVisionCameraService? visionCameraService = null, string? cameraSdkError = null,
+        IShapeTemplateConsumer? shapeTemplateConsumer = null, IShapeTemplateSession? shapeTemplateSession = null)
     {
         _connectedAtStartup = connectedAtStartup;
         _cameraStartupResult = cameraStartupResult ?? new CameraStartupResult([], null, null, null);
@@ -187,7 +189,8 @@ public partial class MainWindow : Window
         _viewModel.RecipeWritten += name => Dispatcher.Invoke(() => ShowSuccess($"切换配方成功：{name}"));
         DataContext = _viewModel;
         InitializeComponent();
-        _shapeTemplateConsumer = new ShapeTemplateConsumer();
+        _shapeTemplateConsumer = shapeTemplateConsumer ?? new ShapeTemplateConsumer();
+        _shapeTemplateSession = shapeTemplateSession;
         ConfigureVisionCameraPanel(cameraSdkBrand);
         AnalysisModeSwitch.Visibility = Visibility.Visible;
         CameraModeButton.IsEnabled = _visionCameraService is not null;
@@ -513,6 +516,7 @@ public partial class MainWindow : Window
         _cameraPreviewWindow?.Close();
         ReleaseCameraInBackground();
         _ = ReleaseVisionCameraInBackgroundAsync();
+        _shapeTemplateSession?.Dispose();
         CloseManualXpsDocument();
         _viewModel.LoadItems.ListChanged -= LoadItems_ListChanged;
         DataAqc.UiBatchApplied -= OnUiBatchApplied;

@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using System.IO;
 using System.IO.Compression;
 using System.Xml.Linq;
 using System.Text;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ShapeTemplateIntegration;
 using TensileNeW.Services;
 
 namespace Builder;
@@ -16,6 +18,7 @@ internal static class Program
     private const string DacuExecutablePath = @"E:\CurveAnalysis\bin\Release\publish\DACU.exe";
     private const string DefaultRuntimeIdentifier = "win-x64";
 
+    [STAThread]
     private static int Main(string[] args)
     {
         ConfigureConsoleEncoding();
@@ -70,7 +73,7 @@ internal static class Program
     {
         if (templatePackagePath is not null)
         {
-            ValidateShapeTemplatePackage(templatePackagePath);
+            ShapeTemplatePackageFile.Validate(templatePackagePath);
         }
 
         projectPath = Path.GetFullPath(projectPath);
@@ -146,62 +149,33 @@ internal static class Program
                 continue;
             }
 
-            Console.Write("请输入 .dctemplate.zip 文件完整路径: ");
-            string? path = Console.ReadLine()?.Trim().Trim('"');
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                Console.WriteLine("模板路径不能为空。");
-                continue;
-            }
-
-            try
-            {
-                string fullPath = Path.GetFullPath(path);
-                ValidateShapeTemplatePackage(fullPath);
-                return fullPath;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
-            {
-                Console.WriteLine($"模板包无效：{exception.Message}");
-            }
+            Console.WriteLine("请在弹出的文件选择窗口中选择形状模板包；取消将中止打包。");
+            string? path = ShapeTemplatePackageFile.Select();
+            if (path is null)
+                throw new OperationCanceledException("已取消选择形状模板包，打包已中止，未清理发布目录。");
+            return path;
         }
     }
 
     private static string? ParseShapeTemplatePackagePath(string argument)
     {
         if (argument == "-") return null;
-        string path = Path.GetFullPath(argument);
-        ValidateShapeTemplatePackage(path);
-        return path;
-    }
-
-    private static void ValidateShapeTemplatePackage(string packagePath)
-    {
-        if (!File.Exists(packagePath))
-            throw new FileNotFoundException("形状模板包不存在。", packagePath);
-        if (!packagePath.EndsWith(".dctemplate.zip", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("仅支持 .dctemplate.zip 形状模板包；该文件不是标定 JSON。 ");
-
-        using ZipArchive archive = ZipFile.OpenRead(packagePath);
-        string[] names = archive.Entries.Select(entry => entry.FullName).OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        if (names.Length != 2 || !names.Contains("model.yml", StringComparer.Ordinal) || !names.Contains("parameters.json", StringComparer.Ordinal))
-            throw new InvalidDataException("形状模板包必须且只能包含 model.yml 与 parameters.json。");
-
-        using Stream parametersStream = archive.GetEntry("parameters.json")!.Open();
-        using JsonDocument parameters = JsonDocument.Parse(parametersStream);
-        if (!parameters.RootElement.TryGetProperty("physicalWidthMillimeters", out JsonElement physicalWidth) ||
-            physicalWidth.ValueKind != JsonValueKind.Number ||
-            !physicalWidth.TryGetDouble(out double width) || !double.IsFinite(width) || width <= 0)
-            throw new InvalidDataException("模板参数 physicalWidthMillimeters 必须是有限正数。");
+        return ShapeTemplatePackageFile.Validate(argument);
     }
 
     private static void CopyShapeTemplatePackage(string packageDirectory, string? templatePackagePath)
     {
         if (templatePackagePath is null) return;
 
+        string sourcePath = ShapeTemplatePackageFile.Validate(templatePackagePath);
         string destinationDirectory = Path.Combine(packageDirectory, "ShapeTemplates");
         Directory.CreateDirectory(destinationDirectory);
-        File.Copy(templatePackagePath, Path.Combine(destinationDirectory, Path.GetFileName(templatePackagePath)), overwrite: true);
+        string destinationPath = Path.Combine(destinationDirectory, Path.GetFileName(sourcePath));
+        File.Copy(sourcePath, destinationPath, overwrite: true);
+
+        string validatedDestinationPath = ShapeTemplatePackageFile.Validate(destinationPath);
+        if (new FileInfo(sourcePath).Length != new FileInfo(validatedDestinationPath).Length)
+            throw new InvalidDataException("复制到发布包的形状模板大小与源文件不一致。");
     }
 
     private static bool AskNewVisionProcessingEnabled()

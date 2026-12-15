@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml.Linq;
+using ShapeTemplateIntegration;
 
 namespace InstallerBuilder;
 
@@ -11,6 +13,7 @@ internal static class Program
     private const string InstallerAssemblyName = "ECS-Installer";
     private const string DacuExecutableName = "DACU.exe";
 
+    [STAThread]
     private static int Main()
     {
         ConfigureConsoleEncoding();
@@ -66,7 +69,9 @@ internal static class Program
                 $"{Quote(templatePackagePath ?? "-")}");
 
             EnsurePayloadFileExists(payloadRoot, DacuExecutableName);
+            EnsureShapeTemplateInPayload(payloadRoot, templatePackagePath);
             ZipFile.CreateFromDirectory(payloadRoot, payloadZip, CompressionLevel.Optimal, includeBaseDirectory: false);
+            EnsureShapeTemplateInPayloadArchive(payloadZip, templatePackagePath);
 
             DeleteDirectoryIfExists(publishDirectory);
             Directory.CreateDirectory(publishDirectory);
@@ -105,38 +110,12 @@ internal static class Program
                 continue;
             }
 
-            Console.Write("请输入 .dctemplate.zip 文件完整路径: ");
-            string? path = Console.ReadLine()?.Trim().Trim('"');
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                Console.WriteLine("模板路径不能为空。");
-                continue;
-            }
-
-            try
-            {
-                string fullPath = Path.GetFullPath(path);
-                ValidateShapeTemplatePackage(fullPath);
-                return fullPath;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
-            {
-                Console.WriteLine($"模板包无效：{exception.Message}");
-            }
+            Console.WriteLine("请在弹出的文件选择窗口中选择形状模板包；取消将中止安装器构建。");
+            string? path = ShapeTemplatePackageFile.Select();
+            if (path is null)
+                throw new OperationCanceledException("已取消选择形状模板包，安装器构建已中止。");
+            return path;
         }
-    }
-
-    private static void ValidateShapeTemplatePackage(string packagePath)
-    {
-        if (!File.Exists(packagePath))
-            throw new FileNotFoundException("形状模板包不存在。", packagePath);
-        if (!packagePath.EndsWith(".dctemplate.zip", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("仅支持 .dctemplate.zip 形状模板包；该文件不是标定 JSON。");
-
-        using ZipArchive archive = ZipFile.OpenRead(packagePath);
-        string[] names = archive.Entries.Select(entry => entry.FullName).OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        if (names.Length != 2 || !names.Contains("model.yml", StringComparer.Ordinal) || !names.Contains("parameters.json", StringComparer.Ordinal))
-            throw new InvalidDataException("形状模板包必须且只能包含 model.yml 与 parameters.json。");
     }
 
     private static bool AskNewVisionProcessingEnabled()
@@ -337,6 +316,50 @@ internal static class Program
                 $"The installer payload contains multiple copies of the required file: {fileName}");
         }
 
+    }
+
+    private static void EnsureShapeTemplateInPayload(string payloadRoot, string? templatePackagePath)
+    {
+        if (templatePackagePath is null) return;
+
+        string sourcePath = ShapeTemplatePackageFile.Validate(templatePackagePath);
+        string fileName = Path.GetFileName(sourcePath);
+        string[] matches = Directory
+            .EnumerateFiles(payloadRoot, fileName, SearchOption.AllDirectories)
+            .Where(path => string.Equals(
+                Path.GetFileName(Path.GetDirectoryName(path)),
+                "ShapeTemplates",
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        if (matches.Length != 1)
+            throw new InvalidOperationException(
+                $"安装器 payload 必须且只能包含一个 ShapeTemplates/{fileName}，实际为 {matches.Length} 个。");
+
+        string payloadTemplatePath = ShapeTemplatePackageFile.Validate(matches[0]);
+        if (new FileInfo(sourcePath).Length != new FileInfo(payloadTemplatePath).Length)
+            throw new InvalidDataException("安装器 payload 中的形状模板大小与源文件不一致。");
+    }
+
+    private static void EnsureShapeTemplateInPayloadArchive(string payloadZip, string? templatePackagePath)
+    {
+        if (templatePackagePath is null) return;
+
+        string sourcePath = ShapeTemplatePackageFile.Validate(templatePackagePath);
+        string fileName = Path.GetFileName(sourcePath);
+        using ZipArchive archive = ZipFile.OpenRead(payloadZip);
+        ZipArchiveEntry[] matches = archive.Entries
+            .Where(entry => entry.FullName.Replace('\\', '/').EndsWith(
+                $"/ShapeTemplates/{fileName}",
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        if (matches.Length != 1)
+            throw new InvalidOperationException(
+                $"安装器 payload ZIP 必须且只能包含一个 ShapeTemplates/{fileName}，实际为 {matches.Length} 个。");
+
+        if (matches[0].Length != new FileInfo(sourcePath).Length)
+            throw new InvalidDataException("安装器 payload ZIP 中的形状模板大小与源文件不一致。");
     }
 
     private static void DeleteDirectoryIfExists(string path)

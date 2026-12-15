@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Reflection;
@@ -10,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Newtonsoft.Json.Linq;
 using NLog;
+using ShapeTemplateIntegration;
 using TensileNeW.Models;
 using TensileNeW.Services;
 using HandyMessageBox = HandyControl.Controls.MessageBox;
@@ -47,6 +49,9 @@ public partial class App : Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         StartupWaitWindow? waitWindow = null;
+        IShapeTemplateConsumer shapeTemplateConsumer = new ShapeTemplateConsumer();
+        IShapeTemplateSession? shapeTemplateSession = null;
+        string? shapeTemplateNotice = null;
 
         try
         {
@@ -63,6 +68,24 @@ public partial class App : Application
              * ====================================================================
              */
             RAM.Init();
+            try
+            {
+                if (Debugger.IsAttached)
+                {
+                    shapeTemplateSession = shapeTemplateConsumer.SelectAndOpenExternal();
+                    if (shapeTemplateSession is null)
+                        shapeTemplateNotice = "未选择形状模板包，本次调试不加载形状模板。";
+                }
+                else
+                {
+                    shapeTemplateSession = shapeTemplateConsumer.OpenSingleBundled();
+                }
+            }
+            catch (Exception exception)
+            {
+                shapeTemplateNotice = $"形状模板包加载失败：{exception.Message}";
+                Logger.Error(exception, "形状模板包加载失败。");
+            }
             ThemeManager.Apply(RAM.SettingModel.ColorSchemeName);
             Resources["SevenSegmentFontFamily"] = SevenSegmentFontHelper.DefaultFontFamily;
             DataAqc.InitVariables();
@@ -109,7 +132,14 @@ public partial class App : Application
             await waitWindow.SetWaitTextAsync("GENBON");
             await Task.WhenAll(minimumStartupDelayTask, Task.Delay(TimeSpan.FromMilliseconds(800)));
 
-            MainWindow mainWindow = new(connected, cameraStartupResult, cameraSdk.BrandName, visionCameraService, cameraSdk.Error)
+            MainWindow mainWindow = new(
+                connected,
+                cameraStartupResult,
+                cameraSdk.BrandName,
+                visionCameraService,
+                cameraSdk.Error,
+                shapeTemplateConsumer,
+                shapeTemplateSession)
             {
                 HasMissingManualOffice = manualStartupResult.HasMissingOffice
             };
@@ -124,6 +154,10 @@ public partial class App : Application
             {
                 _ = Dispatcher.BeginInvoke(() => HandyMessageBox.Error(cameraSdk.Error, "相机 SDK 不可用"));
             }
+            if (shapeTemplateNotice is not null)
+            {
+                _ = Dispatcher.BeginInvoke(() => HandyMessageBox.Warning(shapeTemplateNotice, "形状模板不可用"));
+            }
 
             if (ShouldShowTrialStartupNotice())
             {
@@ -132,6 +166,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            shapeTemplateSession?.Dispose();
             Logger.Error(ex, "程序启动失败。");
             waitWindow?.Close();
             HandyMessageBox.Error($"程序启动失败：{ex.Message}", "TensileNeW");

@@ -8,6 +8,10 @@ public interface IShapeTemplateConsumer
     IShapeTemplateSession Open(string packagePath);
 
     IShapeTemplateSession OpenBundled(string packageFileName);
+
+    IShapeTemplateSession? OpenSingleBundled();
+
+    IShapeTemplateSession? SelectAndOpenExternal();
 }
 
 /// <summary>一个已加载模板模型的检测会话。</summary>
@@ -23,8 +27,8 @@ public sealed class ShapeTemplateConsumer : IShapeTemplateConsumer
 {
     public IShapeTemplateSession Open(string packagePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
-        return new ShapeTemplateSession(new ShapeTemplateDetector(packagePath));
+        string fullPath = ShapeTemplatePackageFile.Validate(packagePath);
+        return new ShapeTemplateSession(new ShapeTemplateDetector(fullPath));
     }
 
     public IShapeTemplateSession OpenBundled(string packageFileName)
@@ -35,6 +39,38 @@ public sealed class ShapeTemplateConsumer : IShapeTemplateConsumer
 
         string packagePath = Path.Combine(AppContext.BaseDirectory, "ShapeTemplates", packageFileName);
         return Open(packagePath);
+    }
+
+    public IShapeTemplateSession? OpenSingleBundled()
+    {
+        string directory = Path.Combine(AppContext.BaseDirectory, "ShapeTemplates");
+        if (!Directory.Exists(directory))
+            return null;
+
+        string[] packages = Directory
+            .EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly)
+            .Where(path => path.EndsWith(ShapeTemplatePackageFile.FileExtension, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return packages.Length switch
+        {
+            0 => null,
+            1 => Open(packages[0]),
+            _ => throw new InvalidDataException("ShapeTemplates 目录只能包含一个 .dctemplate.zip 形状模板包。")
+        };
+    }
+
+    public IShapeTemplateSession? SelectAndOpenExternal()
+    {
+        ShapeTemplatePackageFile.ShowDebugSelectionPrompt();
+        IShapeTemplateSession? session = null;
+        string? selectedPath = ShapeTemplatePackageFile.Select(path => session = Open(path));
+        if (selectedPath is null)
+        {
+            session?.Dispose();
+            return null;
+        }
+
+        return session;
     }
 
     private sealed class ShapeTemplateSession(ShapeTemplateDetector detector) : IShapeTemplateSession
