@@ -7,6 +7,7 @@
 | 流程 | 文件 | 类 / 函数 | 依赖与边界 |
 |---|---|---|---|
 | 窗口装配、启动、关闭 | `../MainWindow.xaml.cs` | `MainWindow()`、`Window_Loaded()`、`Window_Closing()`、`RunShutdownCleanup()` | 窗口协调入口；启动前置检查在 `../App.xaml.cs` 的 `Application_Startup()` |
+| 形状模板消费接口 | `../ShapeTemplateConsumer/` | `IShapeTemplateConsumer`、`IShapeTemplateSession` | 主窗口只持有并调用模块接口；不得直接依赖检测器/包解析器或承载识别逻辑，边界见 `../ShapeTemplateConsumer/AGENTS.md` |
 | 窗口外观 | `../MainWindow.xaml.cs` | `OnSourceInitialized()`、`ConfigureWindowChrome()` | DPI / Win32 chrome；保持自包含发布路径兼容 |
 | PLC 状态与启动配方 | `../MainWindow.xaml.cs` | `Plc_PropertyChanged()`、`WaitForPlcConnectionAsync()`、`IsPlcConnected()`、`WriteStartupRecipeAsync()` | 通过 `MainViewModel` 和 `DataAqc`，不要另建 PLC 客户端 |
 | 说明书 / 帮助 | `MainWindow.Help.cs` | `LoadHelpDocument()`、`NavigateHelpItemAsync()`、`OpenManualDocumentAsync()`、`HelpSearch*()` | `ManualDocumentService`、`HelpDocumentViewer`；缓存规则见 `../Services/AGENTS.md` |

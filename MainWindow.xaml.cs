@@ -17,6 +17,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Xps.Packaging;
+using ShapeTemplateIntegration;
 using TensileNeW.Models;
 using TensileNeW.Services;
 using TensileNeW.Tools;
@@ -119,6 +120,7 @@ public partial class MainWindow : Window
     private bool _lastPlcConnected;
     private readonly LoadPlotController _loadPlotController;
     private readonly NewVisionProcessingService _newVisionProcessingService;
+    private readonly IShapeTemplateConsumer _shapeTemplateConsumer;
     private readonly SemaphoreSlim _twoStageTransitionLock = new(1, 1);
     private TwoStageTrialState _twoStageState;
     private bool? _twoStagePreviousAutoReset;
@@ -185,6 +187,7 @@ public partial class MainWindow : Window
         _viewModel.RecipeWritten += name => Dispatcher.Invoke(() => ShowSuccess($"切换配方成功：{name}"));
         DataContext = _viewModel;
         InitializeComponent();
+        _shapeTemplateConsumer = new ShapeTemplateConsumer();
         ConfigureVisionCameraPanel(cameraSdkBrand);
         AnalysisModeSwitch.Visibility = Visibility.Visible;
         CameraModeButton.IsEnabled = _visionCameraService is not null;

@@ -20,7 +20,8 @@ internal static class Program
             string repositoryRoot = FindRepositoryRoot();
             PackageMode packageMode = AskPackageMode();
             bool newVisionProcessingIncluded = AskNewVisionProcessingEnabled();
-            PackageInstaller(repositoryRoot, packageMode, newVisionProcessingIncluded);
+            string? templatePackagePath = AskShapeTemplatePackagePath();
+            PackageInstaller(repositoryRoot, packageMode, newVisionProcessingIncluded, templatePackagePath);
             return 0;
         }
         catch (Exception ex)
@@ -30,7 +31,7 @@ internal static class Program
         }
     }
 
-    private static void PackageInstaller(string repositoryRoot, PackageMode packageMode, bool newVisionProcessingIncluded)
+    private static void PackageInstaller(string repositoryRoot, PackageMode packageMode, bool newVisionProcessingIncluded, string? templatePackagePath)
     {
         string mainProjectPath = Path.Combine(repositoryRoot, "TensileNeW.csproj");
         string builderProjectPath = Path.Combine(repositoryRoot, "builder", "Builder", "Builder.csproj");
@@ -61,7 +62,8 @@ internal static class Program
             RunProcess(
                 "dotnet",
                 $"exec {Quote(builderDllPath)} pack " +
-                $"{Quote(mainProjectPath)} Release {Quote(payloadRoot)} {GetBuilderPackageArguments(packageMode)} {(newVisionProcessingIncluded ? "Y" : "N")}");
+                $"{Quote(mainProjectPath)} Release {Quote(payloadRoot)} {GetBuilderPackageArguments(packageMode)} {(newVisionProcessingIncluded ? "Y" : "N")} " +
+                $"{Quote(templatePackagePath ?? "-")}");
 
             EnsurePayloadFileExists(payloadRoot, DacuExecutableName);
             ZipFile.CreateFromDirectory(payloadRoot, payloadZip, CompressionLevel.Optimal, includeBaseDirectory: false);
@@ -88,6 +90,53 @@ internal static class Program
         {
             DeleteDirectoryIfExists(workingRoot);
         }
+    }
+
+    private static string? AskShapeTemplatePackagePath()
+    {
+        while (true)
+        {
+            Console.Write("是否导入形状模板包（.dctemplate.zip）？输入 Y/N: ");
+            string? answer = Console.ReadLine()?.Trim();
+            if (string.Equals(answer, "N", StringComparison.OrdinalIgnoreCase)) return null;
+            if (!string.Equals(answer, "Y", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine("请输入 Y 或 N。");
+                continue;
+            }
+
+            Console.Write("请输入 .dctemplate.zip 文件完整路径: ");
+            string? path = Console.ReadLine()?.Trim().Trim('"');
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                Console.WriteLine("模板路径不能为空。");
+                continue;
+            }
+
+            try
+            {
+                string fullPath = Path.GetFullPath(path);
+                ValidateShapeTemplatePackage(fullPath);
+                return fullPath;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+            {
+                Console.WriteLine($"模板包无效：{exception.Message}");
+            }
+        }
+    }
+
+    private static void ValidateShapeTemplatePackage(string packagePath)
+    {
+        if (!File.Exists(packagePath))
+            throw new FileNotFoundException("形状模板包不存在。", packagePath);
+        if (!packagePath.EndsWith(".dctemplate.zip", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("仅支持 .dctemplate.zip 形状模板包；该文件不是标定 JSON。");
+
+        using ZipArchive archive = ZipFile.OpenRead(packagePath);
+        string[] names = archive.Entries.Select(entry => entry.FullName).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        if (names.Length != 2 || !names.Contains("model.yml", StringComparer.Ordinal) || !names.Contains("parameters.json", StringComparer.Ordinal))
+            throw new InvalidDataException("形状模板包必须且只能包含 model.yml 与 parameters.json。");
     }
 
     private static bool AskNewVisionProcessingEnabled()

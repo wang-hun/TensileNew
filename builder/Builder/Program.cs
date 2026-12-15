@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Xml.Linq;
 using System.Text;
 using System.Runtime.InteropServices;
@@ -29,7 +30,8 @@ internal static class Program
 
                 PackageMode packageMode = AskPackageMode();
                 bool newVisionProcessingIncluded = AskNewVisionProcessingEnabled();
-                PackageExternalProject(defaultProjectPath, defaultConfiguration, defaultOutputRoot, packageMode, newVisionProcessingIncluded);
+                string? templatePackagePath = AskShapeTemplatePackagePath();
+                PackageExternalProject(defaultProjectPath, defaultConfiguration, defaultOutputRoot, packageMode, newVisionProcessingIncluded, templatePackagePath);
                 return 0;
             }
 
@@ -37,7 +39,7 @@ internal static class Program
             {
                 if (args.Length < 4)
                 {
-                    Console.Error.WriteLine("Usage: Builder pack <project-path> <configuration> <output-root> [Y|N] [1|2] [Y|N]");
+                    Console.Error.WriteLine("Usage: Builder pack <project-path> <configuration> <output-root> [Y|N] [1|2] [Y|N] [template-package-path|-]");
                     return 1;
                 }
 
@@ -47,7 +49,10 @@ internal static class Program
                 bool newVisionProcessingIncluded = args.Length >= 7
                     ? ParseNewVisionProcessingEnabled(args[6])
                     : AskNewVisionProcessingEnabled();
-                PackageExternalProject(args[1], args[2], args[3], packageMode, newVisionProcessingIncluded);
+                string? templatePackagePath = args.Length >= 8
+                    ? ParseShapeTemplatePackagePath(args[7])
+                    : AskShapeTemplatePackagePath();
+                PackageExternalProject(args[1], args[2], args[3], packageMode, newVisionProcessingIncluded, templatePackagePath);
                 return 0;
             }
 
@@ -61,8 +66,13 @@ internal static class Program
         }
     }
 
-    private static void PackageExternalProject(string projectPath, string configuration, string outputRoot, PackageMode packageMode, bool newVisionProcessingIncluded)
+    private static void PackageExternalProject(string projectPath, string configuration, string outputRoot, PackageMode packageMode, bool newVisionProcessingIncluded, string? templatePackagePath)
     {
+        if (templatePackagePath is not null)
+        {
+            ValidateShapeTemplatePackage(templatePackagePath);
+        }
+
         projectPath = Path.GetFullPath(projectPath);
         outputRoot = Path.GetFullPath(outputRoot);
 
@@ -105,6 +115,7 @@ internal static class Program
         EnsureSingleFileLayout(packageDirectory, assemblyName);
         CopyManualsDirectory(packageDirectory);
         CopyDacuExecutable(packageDirectory);
+        CopyShapeTemplatePackage(packageDirectory, templatePackagePath);
         DeleteUnneededPublishArtifacts(packageDirectory);
         WriteStartupScript(packageDirectory, assemblyName);
         EnsureStartupScriptExists(packageDirectory, assemblyName);
@@ -120,6 +131,77 @@ internal static class Program
             });
 
         Console.WriteLine($"Packaged external project to {packageDirectory}");
+    }
+
+    private static string? AskShapeTemplatePackagePath()
+    {
+        while (true)
+        {
+            Console.Write("是否导入形状模板包（.dctemplate.zip）？输入 Y/N: ");
+            string? answer = Console.ReadLine()?.Trim();
+            if (string.Equals(answer, "N", StringComparison.OrdinalIgnoreCase)) return null;
+            if (!string.Equals(answer, "Y", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine("请输入 Y 或 N。");
+                continue;
+            }
+
+            Console.Write("请输入 .dctemplate.zip 文件完整路径: ");
+            string? path = Console.ReadLine()?.Trim().Trim('"');
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                Console.WriteLine("模板路径不能为空。");
+                continue;
+            }
+
+            try
+            {
+                string fullPath = Path.GetFullPath(path);
+                ValidateShapeTemplatePackage(fullPath);
+                return fullPath;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+            {
+                Console.WriteLine($"模板包无效：{exception.Message}");
+            }
+        }
+    }
+
+    private static string? ParseShapeTemplatePackagePath(string argument)
+    {
+        if (argument == "-") return null;
+        string path = Path.GetFullPath(argument);
+        ValidateShapeTemplatePackage(path);
+        return path;
+    }
+
+    private static void ValidateShapeTemplatePackage(string packagePath)
+    {
+        if (!File.Exists(packagePath))
+            throw new FileNotFoundException("形状模板包不存在。", packagePath);
+        if (!packagePath.EndsWith(".dctemplate.zip", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("仅支持 .dctemplate.zip 形状模板包；该文件不是标定 JSON。 ");
+
+        using ZipArchive archive = ZipFile.OpenRead(packagePath);
+        string[] names = archive.Entries.Select(entry => entry.FullName).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        if (names.Length != 2 || !names.Contains("model.yml", StringComparer.Ordinal) || !names.Contains("parameters.json", StringComparer.Ordinal))
+            throw new InvalidDataException("形状模板包必须且只能包含 model.yml 与 parameters.json。");
+
+        using Stream parametersStream = archive.GetEntry("parameters.json")!.Open();
+        using JsonDocument parameters = JsonDocument.Parse(parametersStream);
+        if (!parameters.RootElement.TryGetProperty("physicalWidthMillimeters", out JsonElement physicalWidth) ||
+            physicalWidth.ValueKind != JsonValueKind.Number ||
+            !physicalWidth.TryGetDouble(out double width) || !double.IsFinite(width) || width <= 0)
+            throw new InvalidDataException("模板参数 physicalWidthMillimeters 必须是有限正数。");
+    }
+
+    private static void CopyShapeTemplatePackage(string packageDirectory, string? templatePackagePath)
+    {
+        if (templatePackagePath is null) return;
+
+        string destinationDirectory = Path.Combine(packageDirectory, "ShapeTemplates");
+        Directory.CreateDirectory(destinationDirectory);
+        File.Copy(templatePackagePath, Path.Combine(destinationDirectory, Path.GetFileName(templatePackagePath)), overwrite: true);
     }
 
     private static bool AskNewVisionProcessingEnabled()
