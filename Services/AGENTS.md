@@ -10,7 +10,7 @@
 | 工业相机 SDK | `VisionCameraContracts.cs`、`VisionCameraSdkSelection.cs`、`MvsCameraSdkService.cs`、`DahengCameraSdkService.cs`、`VisionImageSaveQueue.cs` | SDK 选择、设备连接、参数、帧回调、人工图片保存、释放 | 独立于 WinRT 相机、新视觉软件通信、PLC 和试验识别；主窗口持有唯一服务实例并负责异步释放；图像保存不依赖试验状态 |
 | 新视觉 / 二段速设备 | `NewVisionProcessingService.cs`、`VisionDeviceClient.cs`、`VisionDetectionController.cs` | 连接、检测、释放 | 与 PLC 采集分离；窗口负责提示和 UI 状态 |
 | 实时 / 回放数据 | `TrialDataStore.cs` / `TrialDataStore` | 入队、试验分组、回放、临时库清理 | `DataAqc.Enqueue()` 是实时持久化接入点；调试辅助不得另写数据库 |
-| 形状模板消费 | `../ShapeTemplateConsumer/` | `IShapeTemplateConsumer` / `IShapeTemplateSession` | 主程序仅通过接口接入；Debug 外部选择、发布目录定位、模型解析和检测逻辑全部留在模块目录；不得在 Services 复制算法。模块约束见 `../ShapeTemplateConsumer/AGENTS.md` |
+| 形状模板消费 | `../ShapeTemplateConsumer/` | `IShapeTemplateConsumer` / `IShapeTemplateSession` | 主程序仅通过接口接入；Debug 外部选择、发布目录定位、native 模型还原和检测逻辑全部留在模块目录；实时帧通过 `DetectBgra32` 内存传入 native match，不得在 Services 复制算法。模块约束见 `../ShapeTemplateConsumer/AGENTS.md` |
 | 报告 | `TestReportService.cs` / `TestReportService` | 报告文档生成 | 算法整合导出不得替换报告原始曲线截图 |
 | 位移重采样 | `DisplacementResamplingService.cs` / `DisplacementResamplingService` | `SaveResampledDataToFile()` | 步长=速度/20，解析失败回退 0.05mm；覆盖外侧整间隔边界并线性外推；保存前快照，后台生成 |
 | 离线算法验证 | `DebugAlgorithmExcelService.cs` | 读取首表、复用重采样导出 | 仅 PIN 隐藏入口，不读写实时队列 |

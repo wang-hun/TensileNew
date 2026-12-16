@@ -7,8 +7,12 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using ShapeTemplateIntegration;
 using TensileNeW.Models;
 using TensileNeW.Services;
+using ShapeEllipse = System.Windows.Shapes.Ellipse;
+using ShapeLine = System.Windows.Shapes.Line;
+using ShapeRectangle = System.Windows.Shapes.Rectangle;
 
 namespace TensileNeW.Controls;
 
@@ -20,7 +24,12 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private const double MinimumPreviewHeight = 120;
     private readonly DispatcherTimer _parameterTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _saveTimer = new();
+    private readonly DispatcherTimer _templateRecognitionTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private IVisionCameraService? _service;
+    private IShapeTemplateSession? _templateRecognitionSession;
+    private IReadOnlyList<ShapeDetectionResult> _detectionResults = Array.Empty<ShapeDetectionResult>();
+    private Task? _recognitionTask;
+    private TimeSpan _templateRecognitionInterval = TimeSpan.FromMilliseconds(300);
     private BitmapSource? _latestImage;
     private BitmapSource? _latestCapturedImage;
     private readonly object _frameDispatchLock = new();
@@ -60,6 +69,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         SavePathTextBox.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ECS");
         _parameterTimer.Tick += async (_, _) => await ReadParametersAsync(false);
         _saveTimer.Tick += async (_, _) => await QueueContinuousImageAsync();
+        _templateRecognitionTimer.Tick += TemplateRecognitionTimer_Tick;
     }
 
     public void SetBrand(string brandName) => CameraBrandBadge.Text = brandName;
@@ -77,6 +87,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         StartIntervalButton.IsEnabled = false;
         StopIntervalButton.IsEnabled = false;
         SaveOneButton.IsEnabled = false;
+        EnableTemplateRecognitionCheckBox.IsEnabled = false;
+        EnableGeometryCalculationCheckBox.IsEnabled = false;
+        RecognitionIntervalTextBox.IsEnabled = false;
     }
 
     private void PanelLayout_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -90,6 +103,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         bool autoSetParameters, double exposure, double gain, Action<bool, double, double> saveParameterSettings)
     {
         _service = service;
+        EnableTemplateRecognitionCheckBox.IsEnabled = _templateRecognitionSession is not null;
         _preferences = preferences;
         _savePreferences = savePreferences;
         _autoSetParameters = autoSetParameters;
@@ -109,6 +123,17 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         IntervalTextBox.Text = intervalSeconds.ToString("0.################", CultureInfo.InvariantCulture);
         _service.FrameArrived += Service_FrameArrived;
         _service.CaptureFailed += Service_CaptureFailed;
+    }
+
+    public void SetTemplateRecognitionSession(IShapeTemplateSession? session)
+    {
+        _templateRecognitionSession = session;
+        EnableTemplateRecognitionCheckBox.IsEnabled = session is not null && _service is not null;
+        if (session is null)
+        {
+            EnableTemplateRecognitionCheckBox.IsChecked = false;
+            SetStatus("未加载形状模板，模板识别不可用");
+        }
     }
 
     private Action<VisionCameraPreferences>? _savePreferences;
@@ -160,10 +185,17 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         _parameterTimer.Stop();
         _saveTimer.Stop();
+        _templateRecognitionTimer.Stop();
         _isReleasing = true;
         _continuousSavingRequested = false;
         try
         {
+            if (_recognitionTask is not null)
+            {
+                try { await _recognitionTask; }
+                catch (Exception exception) { SetStatus($"结束模板识别失败：{exception.Message}"); }
+            }
+
             if (_service is not null)
             {
                 _service.FrameArrived -= Service_FrameArrived;
@@ -669,14 +701,18 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 if (image is null || _isReleasing) return;
                 _latestImage = image;
                 CameraImage.Source = image;
-                if (CameraImageCanvas.Width != image.Width || CameraImageCanvas.Height != image.Height)
+                if (CameraImageCanvas.Width != image.PixelWidth || CameraImageCanvas.Height != image.PixelHeight)
                 {
-                    CameraImageCanvas.Width = image.Width;
-                    CameraImageCanvas.Height = image.Height;
-                    CameraImage.Width = image.Width;
-                    CameraImage.Height = image.Height;
+                    CameraImageCanvas.Width = image.PixelWidth;
+                    CameraImageCanvas.Height = image.PixelHeight;
+                    CameraImage.Width = image.PixelWidth;
+                    CameraImage.Height = image.PixelHeight;
                     _imageViewAdjusted = false;
+                    _detectionResults = Array.Empty<ShapeDetectionResult>();
                 }
+                DetectionOverlayCanvas.Width = image.PixelWidth;
+                DetectionOverlayCanvas.Height = image.PixelHeight;
+                RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
                 ResetImageViewButton.IsEnabled = true;
                 if (!_imageViewAdjusted) ResetImageView();
                 ImageHintPanel.Visibility = Visibility.Collapsed;
@@ -754,16 +790,207 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void ResetImageView_Click(object sender, RoutedEventArgs e) => ResetImageView();
 
+    private void TemplateRecognition_Changed(object sender, RoutedEventArgs e)
+    {
+        bool enabled = EnableTemplateRecognitionCheckBox.IsChecked == true && _templateRecognitionSession is not null;
+        RecognitionIntervalTextBox.IsEnabled = enabled;
+        EnableGeometryCalculationCheckBox.IsEnabled = enabled;
+        if (enabled)
+        {
+            _templateRecognitionTimer.Interval = _templateRecognitionInterval;
+            _templateRecognitionTimer.Start();
+            SetStatus(_latestImage is null ? "模板识别已启用，等待相机图像" : "模板识别已启用");
+        }
+        else
+        {
+            _templateRecognitionTimer.Stop();
+            _detectionResults = Array.Empty<ShapeDetectionResult>();
+            RenderDetectionOverlay(CameraImageCanvas.Width, CameraImageCanvas.Height);
+            SetStatus("模板识别已关闭");
+        }
+    }
+
+    private void GeometryCalculation_Changed(object sender, RoutedEventArgs e) =>
+        RenderDetectionOverlay(CameraImageCanvas.Width, CameraImageCanvas.Height);
+
+    private void RecognitionIntervalTextBox_PreviewTextInput(object sender, TextCompositionEventArgs e) =>
+        e.Handled = e.Text.Any(character => !char.IsDigit(character));
+
+    private void RecognitionIntervalTextBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(RecognitionIntervalTextBox.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int milliseconds) ||
+            milliseconds is < 1 or > 60000)
+        {
+            SetStatus("识别间隔必须为 1 到 60000 毫秒。已恢复上次有效值。");
+            RecognitionIntervalTextBox.Text = ((int)_templateRecognitionInterval.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+            return;
+        }
+
+        _templateRecognitionInterval = TimeSpan.FromMilliseconds(milliseconds);
+        _templateRecognitionTimer.Interval = _templateRecognitionInterval;
+    }
+
+    private void TemplateRecognitionTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_isReleasing || _recognitionTask is { IsCompleted: false } ||
+            EnableTemplateRecognitionCheckBox.IsChecked != true || _service?.IsCapturing != true ||
+            _templateRecognitionSession is not { } session || _latestImage is not { } image)
+        {
+            return;
+        }
+
+        _recognitionTask = DetectAndRenderAsync(session, image);
+    }
+
+    private async Task DetectAndRenderAsync(IShapeTemplateSession session, BitmapSource image)
+    {
+        try
+        {
+            IReadOnlyList<ShapeDetectionResult> results = await Task.Run(() => DetectFromImage(session, image));
+            if (_isReleasing || EnableTemplateRecognitionCheckBox.IsChecked != true ||
+                CameraImageCanvas.Width != image.PixelWidth || CameraImageCanvas.Height != image.PixelHeight)
+            {
+                return;
+            }
+
+            _detectionResults = results;
+            RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
+        }
+        catch (Exception exception)
+        {
+            if (!_isReleasing) SetStatus($"模板识别失败：{exception.Message}");
+        }
+    }
+
+    private static IReadOnlyList<ShapeDetectionResult> DetectFromImage(IShapeTemplateSession session, BitmapSource image)
+    {
+        BitmapSource bgraImage = image.Format == PixelFormats.Bgra32
+            ? image
+            : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        int stride = checked(bgraImage.PixelWidth * 4);
+        var pixels = new byte[checked(stride * bgraImage.PixelHeight)];
+        bgraImage.CopyPixels(pixels, stride, 0);
+        return session.DetectBgra32(pixels, bgraImage.PixelWidth, bgraImage.PixelHeight, stride);
+    }
+
+    private void RenderDetectionOverlay(double imageWidth, double imageHeight)
+    {
+        DetectionOverlayCanvas.Children.Clear();
+        if (imageWidth <= 0 || imageHeight <= 0) return;
+
+        foreach (ShapeDetectionResult result in _detectionResults)
+        {
+            var rectangle = new ShapeRectangle
+            {
+                Width = result.Width,
+                Height = result.Height,
+                Stroke = Brushes.Lime,
+                StrokeThickness = Math.Max(2, Math.Min(imageWidth, imageHeight) / 600),
+                Fill = Brushes.Transparent
+            };
+            Canvas.SetLeft(rectangle, result.X);
+            Canvas.SetTop(rectangle, result.Y);
+            DetectionOverlayCanvas.Children.Add(rectangle);
+
+            var center = new ShapeEllipse { Width = 10, Height = 10, Fill = Brushes.Yellow, Stroke = Brushes.Black, StrokeThickness = 1 };
+            Canvas.SetLeft(center, result.X + result.Width / 2.0 - center.Width / 2.0);
+            Canvas.SetTop(center, result.Y + result.Height / 2.0 - center.Height / 2.0);
+            DetectionOverlayCanvas.Children.Add(center);
+        }
+
+        if (EnableGeometryCalculationCheckBox.IsChecked != true || _detectionResults.Count != 4) return;
+        IReadOnlyList<DetectionCenter> hull = GetConvexHull(_detectionResults);
+        if (hull.Count != 4) return;
+
+        double physicalWidthMillimeters = _templateRecognitionSession?.PhysicalWidthMillimeters ?? 0;
+        double millimetersPerPixel = physicalWidthMillimeters > 0 && _detectionResults.All(result => result.Width > 0)
+            ? _detectionResults.Average(result => physicalWidthMillimeters / result.Width)
+            : 0;
+        DrawDiagonal(hull[0], hull[2], 1, millimetersPerPixel, imageWidth, imageHeight);
+        DrawDiagonal(hull[1], hull[3], 2, millimetersPerPixel, imageWidth, imageHeight);
+    }
+
+    private void DrawDiagonal(DetectionCenter start, DetectionCenter end, int index, double millimetersPerPixel,
+        double imageWidth, double imageHeight)
+    {
+        var line = new ShapeLine
+        {
+            X1 = start.X,
+            Y1 = start.Y,
+            X2 = end.X,
+            Y2 = end.Y,
+            Stroke = Brushes.Cyan,
+            StrokeThickness = Math.Max(3, Math.Min(imageWidth, imageHeight) / 400),
+            StrokeDashArray = new DoubleCollection { 6, 3 }
+        };
+        DetectionOverlayCanvas.Children.Add(line);
+
+        double midpointX = (start.X + end.X) / 2;
+        double midpointY = (start.Y + end.Y) / 2;
+        double pixelLength = Math.Sqrt(Math.Pow(end.X - start.X, 2) + Math.Pow(end.Y - start.Y, 2));
+        string dimension = millimetersPerPixel > 0
+            ? $"D{index}: {pixelLength * millimetersPerPixel:F2} mm"
+            : $"D{index}: 标定不可用";
+        var label = new TextBlock
+        {
+            Text = dimension,
+            FontSize = Math.Clamp(Math.Min(imageWidth, imageHeight) / 40, 16, 36),
+            FontWeight = FontWeights.Bold,
+            Foreground = Brushes.White,
+            Background = new SolidColorBrush(Color.FromArgb(210, 17, 24, 39)),
+            Padding = new Thickness(6, 3, 6, 3),
+            IsHitTestVisible = false
+        };
+        Canvas.SetLeft(label, Math.Clamp(midpointX + 8, 0, Math.Max(0, imageWidth - 180)));
+        Canvas.SetTop(label, Math.Clamp(midpointY + 8, 0, Math.Max(0, imageHeight - 48)));
+        DetectionOverlayCanvas.Children.Add(label);
+    }
+
+    private static IReadOnlyList<DetectionCenter> GetConvexHull(IReadOnlyList<ShapeDetectionResult> results)
+    {
+        DetectionCenter[] points = results
+            .Select(result => new DetectionCenter(result.X + result.Width / 2.0, result.Y + result.Height / 2.0))
+            .OrderBy(point => point.X)
+            .ThenBy(point => point.Y)
+            .ToArray();
+        if (points.Length < 3) return Array.Empty<DetectionCenter>();
+
+        var lower = new List<DetectionCenter>();
+        foreach (DetectionCenter point in points)
+        {
+            while (lower.Count >= 2 && Cross(lower[^2], lower[^1], point) <= 0) lower.RemoveAt(lower.Count - 1);
+            lower.Add(point);
+        }
+
+        var upper = new List<DetectionCenter>();
+        foreach (DetectionCenter point in points.Reverse())
+        {
+            while (upper.Count >= 2 && Cross(upper[^2], upper[^1], point) <= 0) upper.RemoveAt(upper.Count - 1);
+            upper.Add(point);
+        }
+
+        lower.RemoveAt(lower.Count - 1);
+        upper.RemoveAt(upper.Count - 1);
+        lower.AddRange(upper);
+        return lower;
+    }
+
+    private static double Cross(DetectionCenter origin, DetectionCenter first, DetectionCenter second) =>
+        (first.X - origin.X) * (second.Y - origin.Y) - (first.Y - origin.Y) * (second.X - origin.X);
+
+    private readonly record struct DetectionCenter(double X, double Y);
+
     private void ResetImageView()
     {
-        if (CameraImage.Source is not BitmapSource image || CameraViewport.ActualWidth <= 0 || CameraViewport.ActualHeight <= 0) return;
-        _fitScale = Math.Min(CameraViewport.ActualWidth / image.Width, CameraViewport.ActualHeight / image.Height);
+        if (CameraImage.Source is not BitmapSource || CameraViewport.ActualWidth <= 0 || CameraViewport.ActualHeight <= 0 ||
+            CameraImageCanvas.Width <= 0 || CameraImageCanvas.Height <= 0) return;
+        _fitScale = Math.Min(CameraViewport.ActualWidth / CameraImageCanvas.Width, CameraViewport.ActualHeight / CameraImageCanvas.Height);
         if (!double.IsFinite(_fitScale) || _fitScale <= 0) _fitScale = 1;
         _userZoom = 1;
         _imageScale.ScaleX = _fitScale;
         _imageScale.ScaleY = _fitScale;
-        _imageTranslation.X = (CameraViewport.ActualWidth - image.Width * _fitScale) / 2;
-        _imageTranslation.Y = (CameraViewport.ActualHeight - image.Height * _fitScale) / 2;
+        _imageTranslation.X = (CameraViewport.ActualWidth - CameraImageCanvas.Width * _fitScale) / 2;
+        _imageTranslation.Y = (CameraViewport.ActualHeight - CameraImageCanvas.Height * _fitScale) / 2;
         _imageViewAdjusted = false;
     }
     private void ConstrainImageTranslation()

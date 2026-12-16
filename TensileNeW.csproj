@@ -142,4 +142,26 @@
     <Copy SourceFiles="$(NuGetPackageRoot)pdfiumviewer.native.x86_64.v8-xfa\2018.4.8.256\Build\x64\pdfium.dll" DestinationFiles="$(PublishDir)x64\pdfium.dll" SkipUnchangedFiles="true" />
   </Target>
 
+  <Target Name="BuildShapeTemplateNative" BeforeTargets="PrepareForBuild">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\build.ps1&quot; -BuildDirectory &quot;$(MSBuildThisFileDirectory)obj\ShapeTemplateNativeBuild&quot;" />
+  </Target>
+
+  <Target Name="CopyShapeTemplateNativeToOutputDirectory" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)ShapeTemplateNative" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\opencv\runtime\opencv_world4130.dll" DestinationFiles="$(OutDir)ShapeTemplateNative\opencv_world4130.dll" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)obj\ShapeTemplateNativeBuild\bin\Release\ShapeTemplateNative.dll" DestinationFiles="$(OutDir)ShapeTemplateNative\ShapeTemplateNative.dll" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\opencv\LICENSE" DestinationFiles="$(OutDir)ShapeTemplateNative\OpenCV-LICENSE.txt" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\shape_based_matching\LICENSE" DestinationFiles="$(OutDir)ShapeTemplateNative\shape-based-matching-LICENSE.txt" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\shape_based_matching\MIPP-LICENSE.txt" DestinationFiles="$(OutDir)ShapeTemplateNative\MIPP-LICENSE.txt" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyShapeTemplateNativeToPublishDirectory" AfterTargets="Publish">
+    <MakeDir Directories="$(PublishDir)ShapeTemplateNative" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\opencv\runtime\opencv_world4130.dll" DestinationFiles="$(PublishDir)ShapeTemplateNative\opencv_world4130.dll" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)obj\ShapeTemplateNativeBuild\bin\Release\ShapeTemplateNative.dll" DestinationFiles="$(PublishDir)ShapeTemplateNative\ShapeTemplateNative.dll" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\opencv\LICENSE" DestinationFiles="$(PublishDir)ShapeTemplateNative\OpenCV-LICENSE.txt" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\shape_based_matching\LICENSE" DestinationFiles="$(PublishDir)ShapeTemplateNative\shape-based-matching-LICENSE.txt" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\shape_based_matching\MIPP-LICENSE.txt" DestinationFiles="$(PublishDir)ShapeTemplateNative\MIPP-LICENSE.txt" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>

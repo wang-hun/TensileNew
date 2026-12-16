@@ -2,7 +2,7 @@
 
 这是当前分支专属的消费端模块，不是 DICE 工作区功能，也不是类库/DLL 项目。产品主程序通过 `IShapeTemplateConsumer` / `IShapeTemplateSession` 接口使用它；模块外不得直接调用检测器或包解析器。模块约束和跨分支保留规则见本目录 `AGENTS.md`。
 
-产品主项目引用版本一致的 `OpenCvSharp4` 与 `OpenCvSharp4.runtime.win`。builder 以 win-x64、自包含、单文件方式发布，并启用 native library 自解压，因此 OpenCV native 运行库嵌入 EXE；不应在 EXE 旁生成散落 DLL。附加调试器启动产品时，模块会弹出原生文件选择窗口并立即打开所选 `.dctemplate.zip` 会话；发布程序自动加载 `ShapeTemplates/` 中唯一的模板包。builder/InstallerBuilder 先在控制台询问是否导入，选择 `Y` 后弹出相同文件选择器，验证固定包结构后把模板放入发布目录的 `ShapeTemplates/` 子目录。
+模块通过同目录 `native/line2DupBridge` 的 CMake native bridge 调用 DICE line2Dup matcher。native bridge 和其 OpenCV 4.13 x64 runtime 由主项目构建放到 `ShapeTemplateNative/` 子目录；它们与 OpenCvSharp 4.11（主项目其他功能使用）相互独立。附加调试器启动产品时，模块会弹出原生文件选择窗口并立即打开所选 `.dctemplate.zip` 会话；发布程序自动加载 `ShapeTemplates/` 中唯一的模板包。builder/InstallerBuilder 先在控制台询问是否导入，选择 `Y` 后弹出相同文件选择器，验证固定包结构后把模板放入发布目录的 `ShapeTemplates/` 子目录。
 
 ```csharp
 using ShapeTemplateIntegration;
@@ -16,9 +16,11 @@ foreach (var target in targets)
     Console.WriteLine($"左上角 ({target.X}, {target.Y}) px，{target.Width} x {target.Height} px");
 ```
 
-`Open(packagePath)` 读取并校验模板压缩包并创建一个模型会话；`PhysicalWidthMillimeters` 读取独立物理宽度；`Detect` 返回目标列表，列表数量即目标数，每个结果含像素左上角、像素宽高、角度、尺度和相似度。产品跨模块接口只接受文件路径和模块 DTO，不暴露 `Mat` 或 OpenCV 类型。检测器仍支持模块内部直接传入 `Mat`，但该入口不属于主程序接入契约。多个类别分别载入各自模板，单个模板一次可返回多个实例。
+`Open(packagePath)` 读取并校验模板压缩包，在 native detector 中用 YAML 内的 `T`、特征配置、完整 `template_pyramids` 和 `poses` 调用 `Detector::readClass()` 还原已训练模型；这一步不需要原始裁剪图或重新训练。每个结果含像素左上角、像素宽高、角度、尺度和相似度。跨模块接口只暴露图像缓冲区、文件路径和 DTO，不暴露 `Mat`、OpenCV 节点或 native 指针。单个模板会话可返回多个实例。
 
-压缩包仍须只有 `model.yml` 与 `parameters.json`，物理长度不参与识别。本源码使用 OpenCvSharp 读取 OpenCV YAML、解码图像及计算梯度方向响应，不生成自定义 DLL，也不 P/Invoke 自定义 native bridge。该模块是面向 DICE 当前 line2Dup 模型格式的托管消费端；模型字段和物理长度定义以[压缩包格式说明](shape-template-file-format.md)为准。实际项目中应使用自己的真实模板和图片验证相似度阈值、重复纹理及 NMS 参数。
+相机实时识别使用 `IShapeTemplateSession.DetectBgra32(...)`，直接传入 BGRA32 像素缓冲区、宽高和行步长；每帧调用 native `shape_match_bgra32` / `Detector::match()`，不经过 C# 八方向响应图算法、不重新读取模板、不调用 `shape_create()`、不编码图片，也不写临时文件。native matcher 按自身算法为当前帧计算匹配响应；被缓存复用的是已还原的稳定模板特征金字塔。
+
+压缩包仍须只有 `model.yml` 与 `parameters.json`，物理长度不参与识别。模块内 bridge 从 `model.yml` 恢复 DICE line2Dup detector；字段定义以[压缩包格式说明](shape-template-file-format.md)为准。native 闭环回归：`cmake -S .\ShapeTemplateConsumer\native\line2DupBridge -B .\obj\ShapeTemplateNativeBuild -A x64`、`cmake --build .\obj\ShapeTemplateNativeBuild --config Release`、`ctest --test-dir .\obj\ShapeTemplateNativeBuild -C Release --output-on-failure`。
 
 ## 验证记录
 

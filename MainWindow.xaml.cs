@@ -231,6 +231,7 @@ public partial class MainWindow : Window
     private void ConfigureVisionCameraPanel(string brandName)
     {
         VisionCameraPanel.SetBrand(brandName);
+        VisionCameraPanel.SetTemplateRecognitionSession(_shapeTemplateSession);
         if (_visionCameraService is null)
         {
             VisionCameraPanel.SetUnavailable(string.IsNullOrWhiteSpace(_cameraSdkError)
@@ -516,7 +517,6 @@ public partial class MainWindow : Window
         _cameraPreviewWindow?.Close();
         ReleaseCameraInBackground();
         _ = ReleaseVisionCameraInBackgroundAsync();
-        _shapeTemplateSession?.Dispose();
         CloseManualXpsDocument();
         _viewModel.LoadItems.ListChanged -= LoadItems_ListChanged;
         DataAqc.UiBatchApplied -= OnUiBatchApplied;
@@ -542,6 +542,10 @@ public partial class MainWindow : Window
         catch (Exception exception)
         {
             Logger.Error(exception, "释放工业相机失败。");
+        }
+        finally
+        {
+            _shapeTemplateSession?.Dispose();
         }
     }
 

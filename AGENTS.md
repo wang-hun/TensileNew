@@ -31,7 +31,7 @@
 | 网络探测与恢复连接 | `MainWindow/MainWindow.Network.cs` → `RunNetworkProbeAndReconnectAsync()`、`TryConnectWithRetriesAsync()` | `NetworkAdapterProbeService`、`DataAqc.AutoReconnectSuspended` | `MainWindow/AGENTS.md`、`Services/AGENTS.md` |
 | 曲线 / 实时表格 / 回放 | `MainWindow.xaml.cs` → `InitializePlot()`、`LoadItems_ListChanged()`、`RenderPlayback()` | `LoadPlotController`、`TrialDataStore`、`PlotWindow` | `MainWindow/AGENTS.md`、`Services/AGENTS.md`、`Dialogs/AGENTS.md` |
 | 摄像头 | `MainWindow.xaml.cs` → `InitializeCameraPreview()`、`ApplySelectedCameraAsync()` | `CameraCaptureService`、选择 / 预览窗口 | `MainWindow/AGENTS.md`、`Services/AGENTS.md`、`Dialogs/AGENTS.md` |
-| 形状模板消费 | `MainWindow.xaml.cs` → `IShapeTemplateConsumer` | `ShapeTemplateConsumer` 模块会话接口 | `MainWindow/AGENTS.md`、`ShapeTemplateConsumer/AGENTS.md` |
+| 形状模板消费 | `MainWindow.xaml.cs` → `IShapeTemplateConsumer` | `ShapeTemplateConsumer` 模块会话接口；打开压缩包时 native readClass 还原模型一次，实时帧通过会话 `DetectBgra32` 内存传给 native match | `MainWindow/AGENTS.md`、`ShapeTemplateConsumer/AGENTS.md` |
 | 试验控制 / 二段速 / 复位 | `MainWindow.xaml.cs` → `StartTensile_Click()`、`Reset_Click()`、`SwitchToSecondStageAsync()` | `MainViewModel`、`DataAqc`、视觉服务 | `MainWindow/AGENTS.md`、`Models/AGENTS.md` |
 | 实时数据、算法整合、报告与回放导出 | `MainWindow.xaml.cs` → `SaveDataAndReportAsync()`、`SavePlaybackData_Click()` | `DisplacementResamplingService`、`TrialDataStore`、`TestReportService` | `MainWindow/AGENTS.md`、`Services/AGENTS.md` |
 | 配置 / 配方 | `MainViewModel.cs`、`Models/RAM.cs`、`SettingModel.cs`、`RecipeModel.cs` | Settings / recipe dialogs | `Models/AGENTS.md`、`Dialogs/AGENTS.md` |
@@ -408,7 +408,7 @@ dotnet build .\TensileNeW.csproj
 - 新视觉唯一入口为 `Services/NewVisionProcessingService.cs`。当前只负责模块是否包含、运行时开关和后续扩展入口，不实现检测通信、开始检测、停止检测或特定消息停机逻辑。
 - `Setting.json` 的 `NewVisionProcessingIncluded` 表示发布包是否包含新视觉模块；`NewVisionProcessingEnabled` 表示运行时开关。旧配置缺少这两个字段时按 `false` 兼容。附加调试器时新视觉模块视为已包含并默认打开，但不得借此恢复旧视觉流程。
 - 新视觉未包含时系统设置页不显示新视觉开关；包含时显示。二段速仅在新视觉运行时开关打开时可配置和执行。
-- 形状模板消费属于当前分支专属的独立模块，主程序只能通过 `ShapeTemplateConsumer/AGENTS.md` 定义的接口调用。附加调试器启动时，在 PLC 连接前由模块弹出 `.dctemplate.zip` 文件选择窗口并实际加载会话；非调试启动只从 `AppContext.BaseDirectory/ShapeTemplates/` 自动加载唯一模板。builder/InstallerBuilder 先在控制台询问是否导入，选择 `Y` 后必须弹出原生文件选择窗口，验证固定包结构后放入发布包 `ShapeTemplates/`；取消选择则中止对应打包流程。该模板包与“视觉特供（自研）”分支的标定 JSON 不是同一种文件或流程。OpenCvSharp managed/native 依赖由主项目 NuGet 引用及单文件 native 自解压处理。
+- 形状模板消费属于当前分支专属的独立模块，主程序只能通过 `ShapeTemplateConsumer/AGENTS.md` 定义的接口调用。附加调试器启动时，在 PLC 连接前由模块弹出 `.dctemplate.zip` 文件选择窗口并实际加载 native 会话；非调试启动只从 `AppContext.BaseDirectory/ShapeTemplates/` 自动加载唯一模板。native 会话在打开包时用 `readClass()` 还原已训练模型，实时帧以内存传给 `shape_match`，不调用 `shape_create()`。builder/InstallerBuilder 先在控制台询问是否导入，选择 `Y` 后必须弹出原生文件选择窗口，验证固定包结构后放入发布包 `ShapeTemplates/`；取消选择则中止对应打包流程。该模板包与“视觉特供（自研）”分支的标定 JSON 不是同一种文件或流程。line2Dup bridge 与匹配版本的 OpenCV 4.13 x64 runtime 位于发布包 `ShapeTemplateNative/` 子目录，不放发布根，以满足根 DLL 零数量约束。
 - 普通配方格式和普通配方生成逻辑不得修改。二段速是独立的新配方类型，使用 `IsTwoStageSpeed`、`FirstStageParameters` 和 `SecondStageParameters` 保存两套六参数；缺少这些字段的历史 JSON 必须继续按普通配方加载。
 - 二段速入口位于试验参数中“写入配置参数”按钮右侧。保存前显示配方名称及一段速、二段速两组六参数，初始值复制当前配方参数；配方列表用“二段速”气泡标签标识。
 - 二段速确认只能挂在 `DataAqc.DataCollectionEnded` 试验结束事件。必须由用户明确点击“是”后才切换二段速并开始后续试验；拒绝时不得写入二段速、调用压边或调用拉伸。

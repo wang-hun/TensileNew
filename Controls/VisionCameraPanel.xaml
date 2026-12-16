@@ -39,12 +39,12 @@
       <Grid x:Name="CameraViewport" Background="Transparent" ClipToBounds="True" SizeChanged="CameraViewport_SizeChanged" PreviewMouseWheel="CameraViewport_MouseWheel" PreviewMouseLeftButtonDown="CameraViewport_MouseLeftButtonDown" PreviewMouseMove="CameraViewport_MouseMove" PreviewMouseLeftButtonUp="CameraViewport_MouseLeftButtonUp" LostMouseCapture="CameraViewport_LostMouseCapture">
         <Canvas x:Name="CameraImageCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" RenderTransformOrigin="0,0" Background="Transparent">
           <Image x:Name="CameraImage" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top" />
+          <Canvas x:Name="DetectionOverlayCanvas" IsHitTestVisible="False" />
         </Canvas>
         <StackPanel x:Name="ImageHintPanel" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Margin="24">
           <TextBlock x:Name="ImageHintText" Text="相机尚未连接" Foreground="White" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
           <TextBlock Text="首次选择设备并连接后，下次启动会自动连接这台相机。" Foreground="#E5E7EB" FontSize="14" Margin="0,8,0,0" TextAlignment="Center" TextWrapping="Wrap" />
         </StackPanel>
-        <Button x:Name="ResetImageViewButton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Padding="10,0" Height="34" MinWidth="92" Style="{StaticResource CameraSecondaryButton}" IsEnabled="False" ToolTip="重置为完整适配视图" Click="ResetImageView_Click"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><iconPacks:PackIconMaterial Kind="ImageFilterCenterFocusStrong" Width="17" Height="17" Margin="0,0,6,0" /><TextBlock Text="重置视图" /></StackPanel></Button>
       </Grid>
     </Border>
     <Viewbox x:Name="FooterScale" Grid.Row="2" Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Top">
@@ -95,6 +95,14 @@
             <Button x:Name="OpenSaveFolderButton" Grid.Column="5" Style="{StaticResource CameraSecondaryButton}" Width="36" MinWidth="36" Padding="0" Margin="0" ToolTip="打开图片保存文件夹" Click="OpenSaveFolder_Click"><iconPacks:PackIconMaterial Kind="FolderOpen" Width="16" Height="16" /></Button>
           </Grid>
         </Grid>
+        <StackPanel Grid.Row="3" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+          <CheckBox x:Name="EnableTemplateRecognitionCheckBox" Content="启用模板识别" Foreground="{DynamicResource AppMetricNameForegroundBrush}" VerticalAlignment="Center" IsEnabled="False" Checked="TemplateRecognition_Changed" Unchecked="TemplateRecognition_Changed" ToolTip="按设定间隔识别实时预览中的模板目标。" />
+          <TextBlock Text="识别间隔" Foreground="{DynamicResource AppMetricNameForegroundBrush}" VerticalAlignment="Center" Margin="14,0,6,0" />
+          <TextBox x:Name="RecognitionIntervalTextBox" Width="56" Height="24" Text="300" IsEnabled="False" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" PreviewTextInput="RecognitionIntervalTextBox_PreviewTextInput" LostFocus="RecognitionIntervalTextBox_LostFocus" />
+          <TextBlock Text="ms" Foreground="{DynamicResource AppMetricNameForegroundBrush}" VerticalAlignment="Center" Margin="4,0,14,0" />
+          <CheckBox x:Name="EnableGeometryCalculationCheckBox" Content="启用几何运算" Foreground="{DynamicResource AppMetricNameForegroundBrush}" VerticalAlignment="Center" IsEnabled="False" Checked="GeometryCalculation_Changed" Unchecked="GeometryCalculation_Changed" ToolTip="仅在恰好识别到四个且组成凸四边形时绘制对角线并换算物理长度。" />
+          <Button x:Name="ResetImageViewButton" Margin="14,0,0,0" Padding="8,0" Height="24" MinWidth="82" Style="{StaticResource CameraSecondaryButton}" IsEnabled="False" ToolTip="重置为完整适配视图" Click="ResetImageView_Click"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><iconPacks:PackIconMaterial Kind="ImageFilterCenterFocusStrong" Width="15" Height="15" Margin="0,0,5,0" /><TextBlock Text="重置视图" /></StackPanel></Button>
+        </StackPanel>
         <TextBlock x:Name="SaveStatusText" Grid.Row="3" Grid.Column="1" Margin="18,0,0,0" Foreground="{DynamicResource AppMetricNameForegroundBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
       </Grid>
     </Viewbox>

@@ -20,6 +20,12 @@ public interface IShapeTemplateSession : IDisposable
     double PhysicalWidthMillimeters { get; }
 
     IReadOnlyList<ShapeDetectionResult> Detect(string imagePath, ShapeDetectionOptions? options = null);
+
+    IReadOnlyList<ShapeDetectionResult> DetectBgra32(byte[] pixels, int width, int height, int stride,
+        ShapeDetectionOptions? options = null);
+
+    IReadOnlyList<ShapeDetectionResult> DetectEncoded(byte[] encodedImage,
+        ShapeDetectionOptions? options = null);
 }
 
 /// <summary>OpenCvSharp 实现细节封装在 ShapeTemplateConsumer 模块内。</summary>
@@ -80,8 +86,15 @@ public sealed class ShapeTemplateConsumer : IShapeTemplateConsumer
         public IReadOnlyList<ShapeDetectionResult> Detect(string imagePath, ShapeDetectionOptions? options = null) =>
             detector.Detect(imagePath, options);
 
+        public IReadOnlyList<ShapeDetectionResult> DetectBgra32(byte[] pixels, int width, int height, int stride,
+            ShapeDetectionOptions? options = null) => detector.DetectBgra32(pixels, width, height, stride, options);
+
+        public IReadOnlyList<ShapeDetectionResult> DetectEncoded(byte[] encodedImage, ShapeDetectionOptions? options = null) =>
+            detector.DetectEncoded(encodedImage, options);
+
         public void Dispose()
         {
+            detector.Dispose();
         }
     }
 }
