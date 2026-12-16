@@ -23,5 +23,5 @@
 
 - `OpenCvSharp4` 与 `OpenCvSharp4.runtime.win` 版本必须一致。
 - builder 与 InstallerBuilder 通过链接本目录的包校验/选择源码复用同一实现；两者保持控制台 `Exe`，启用 WPF 仅用于原生文件选择器，入口必须为 STA。
-- 主项目构建前先用 CMake/VS x64 构建 `native/line2DupBridge`；主项目在输出目录及发布目录的 `ShapeTemplateNative/` 子目录并列部署 bridge 与 OpenCV 4.13 runtime。不得放在发布根目录（builder 要求根 DLL 数量为 0）。
-- 验证 native CTest 的 YAML 还原/匹配闭环及主项目构建；发布验证应确认命名子目录中两份 DLL 存在，builder 输出必须位于仓库外。
+- 主项目构建前先用 CMake/VS x64 构建 `native/line2DupBridge`；主项目在输出目录及发布目录的 `ShapeTemplateNative/` 子目录并列部署 bridge、OpenCV 4.13 runtime 和 app-local MSVC CRT（`concrt140.dll`、`msvcp140.dll`、`vcruntime140.dll`、`vcruntime140_1.dll`）。不得放在发布根目录（builder 要求根 DLL 数量为 0）。
+- 验证 native CTest 的 YAML 还原/匹配闭环及主项目构建；输出目录和发布目录均应确认上述 DLL 存在，builder 输出必须位于仓库外。

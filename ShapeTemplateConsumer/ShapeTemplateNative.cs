@@ -2,6 +2,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.ComponentModel;
 
 namespace ShapeTemplateIntegration;
 
@@ -63,14 +64,25 @@ internal static class ShapeTemplateNative
     private static IntPtr LoadNativeLibrary(Assembly assembly)
     {
         string baseDirectory = AppContext.BaseDirectory;
-        string nativePath = Path.Combine(baseDirectory, "ShapeTemplateNative", LibraryName + ".dll");
-        string opencvPath = Path.Combine(baseDirectory, "ShapeTemplateNative", "opencv_world4130.dll");
-        if (File.Exists(opencvPath))
-            NativeLibrary.TryLoad(opencvPath, out _);
+        string nativeDirectory = Path.Combine(baseDirectory, "ShapeTemplateNative");
+        string nativePath = Path.Combine(nativeDirectory, LibraryName + ".dll");
+        string opencvPath = Path.Combine(nativeDirectory, "opencv_world4130.dll");
+        const uint loadLibrarySearchDllLoadDir = 0x00000100;
+        const uint loadLibrarySearchDefaultDirs = 0x00001000;
+        const uint searchFlags = loadLibrarySearchDllLoadDir | loadLibrarySearchDefaultDirs;
+
+        if (File.Exists(opencvPath) && LoadLibraryEx(opencvPath, IntPtr.Zero, searchFlags) == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), $"无法加载 OpenCV 原生运行库：{opencvPath}");
         if (!File.Exists(nativePath))
             throw new DllNotFoundException($"未找到模板识别 native 运行库：{nativePath}");
-        return NativeLibrary.Load(nativePath);
+        IntPtr handle = LoadLibraryEx(nativePath, IntPtr.Zero, searchFlags);
+        return handle != IntPtr.Zero
+            ? handle
+            : throw new Win32Exception(Marshal.GetLastWin32Error(), $"无法加载模板识别 native 运行库：{nativePath}");
     }
+
+    [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadLibraryEx(string fileName, IntPtr file, uint flags);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeMatch

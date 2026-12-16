@@ -2,7 +2,7 @@
 
 这是当前分支专属的消费端模块，不是 DICE 工作区功能，也不是类库/DLL 项目。产品主程序通过 `IShapeTemplateConsumer` / `IShapeTemplateSession` 接口使用它；模块外不得直接调用检测器或包解析器。模块约束和跨分支保留规则见本目录 `AGENTS.md`。
 
-模块通过同目录 `native/line2DupBridge` 的 CMake native bridge 调用 DICE line2Dup matcher。native bridge 和其 OpenCV 4.13 x64 runtime 由主项目构建放到 `ShapeTemplateNative/` 子目录；它们与 OpenCvSharp 4.11（主项目其他功能使用）相互独立。附加调试器启动产品时，模块会弹出原生文件选择窗口并立即打开所选 `.dctemplate.zip` 会话；发布程序自动加载 `ShapeTemplates/` 中唯一的模板包。builder/InstallerBuilder 先在控制台询问是否导入，选择 `Y` 后弹出相同文件选择器，验证固定包结构后把模板放入发布目录的 `ShapeTemplates/` 子目录。
+模块通过同目录 `native/line2DupBridge` 的 CMake native bridge 调用 DICE line2Dup matcher。native bridge、OpenCV 4.13 x64 runtime 和所需 app-local MSVC CRT（`concrt140.dll`、`msvcp140.dll`、`vcruntime140.dll`、`vcruntime140_1.dll`）由主项目构建放到 `ShapeTemplateNative/` 子目录；它们与 OpenCvSharp 4.11（主项目其他功能使用）相互独立。附加调试器启动产品时，模块会弹出原生文件选择窗口并立即打开所选 `.dctemplate.zip` 会话；发布程序自动加载 `ShapeTemplates/` 中唯一的模板包。builder/InstallerBuilder 先在控制台询问是否导入，选择 `Y` 后弹出相同文件选择器，验证固定包结构后把模板放入发布目录的 `ShapeTemplates/` 子目录。
 
 ```csharp
 using ShapeTemplateIntegration;
