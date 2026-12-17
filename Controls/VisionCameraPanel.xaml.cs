@@ -22,6 +22,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private const double MaximumImageZoom = 16;
     private const double ImageZoomStep = 1.15;
     private const double MinimumPreviewHeight = 180;
+    private const int RecognitionIdle = 0;
+    private const int RecognitionFrameRequested = 1;
+    private const int RecognitionFrameClaimed = 2;
     private readonly DispatcherTimer _parameterTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _saveTimer = new();
     private readonly DispatcherTimer _templateRecognitionTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(300) };
@@ -29,9 +32,12 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private IShapeTemplateSession? _templateRecognitionSession;
     private IReadOnlyList<ShapeDetectionResult> _detectionResults = Array.Empty<ShapeDetectionResult>();
     private Task? _recognitionTask;
+    private CancellationTokenSource? _recognitionCancellation;
     private TimeSpan _templateRecognitionInterval = TimeSpan.FromMilliseconds(300);
     private BitmapSource? _latestImage;
     private BitmapSource? _latestCapturedImage;
+    private int _recognitionState;
+    private long _recognitionRequestDeadline;
     private readonly object _frameDispatchLock = new();
     private BitmapSource? _pendingImage;
     private bool _frameDispatchPending;
@@ -190,6 +196,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _parameterTimer.Stop();
         _saveTimer.Stop();
         _templateRecognitionTimer.Stop();
+        Interlocked.Exchange(ref _recognitionState, RecognitionIdle);
+        _recognitionCancellation?.Cancel();
         _isReleasing = true;
         _continuousSavingRequested = false;
         try
@@ -683,54 +691,88 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private void Service_FrameArrived(object? sender, VisionCameraFrameEventArgs e)
     {
         if (_isReleasing || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        bool scheduleDispatch = false;
         lock (_frameDispatchLock)
         {
             _latestCapturedImage = e.Image;
             _pendingImage = e.Image;
-            if (_frameDispatchPending) return;
-            _frameDispatchPending = true;
+            if (!_frameDispatchPending)
+            {
+                _frameDispatchPending = true;
+                scheduleDispatch = true;
+            }
         }
 
-        try
+        VisionCameraGray8Frame? recognitionFrame = null;
+        long recognitionDeadline = 0;
+        if (Interlocked.CompareExchange(ref _recognitionState,
+                RecognitionFrameClaimed, RecognitionFrameRequested) == RecognitionFrameRequested)
         {
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, () =>
+            recognitionDeadline = Volatile.Read(ref _recognitionRequestDeadline);
+            // This only retains the managed ArrayPool buffer. It never holds or locks an SDK frame.
+            if (Stopwatch.GetTimestamp() < recognitionDeadline && e.Gray8Frame.TryAddReference())
+                recognitionFrame = e.Gray8Frame;
+            else
+                Interlocked.CompareExchange(ref _recognitionState,
+                    RecognitionIdle, RecognitionFrameClaimed);
+        }
+
+        if (scheduleDispatch)
+        {
+            try
             {
-                BitmapSource? image;
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, () =>
+                {
+                    BitmapSource? image;
+                    lock (_frameDispatchLock)
+                    {
+                        image = _pendingImage;
+                        _pendingImage = null;
+                        _frameDispatchPending = false;
+                    }
+                    if (image is null || _isReleasing) return;
+                    _latestImage = image;
+                    CameraImage.Source = image;
+                    if (CameraImageCanvas.Width != image.PixelWidth || CameraImageCanvas.Height != image.PixelHeight)
+                    {
+                        CameraImageCanvas.Width = image.PixelWidth;
+                        CameraImageCanvas.Height = image.PixelHeight;
+                        CameraImage.Width = image.PixelWidth;
+                        CameraImage.Height = image.PixelHeight;
+                        _imageViewAdjusted = false;
+                        _detectionResults = Array.Empty<ShapeDetectionResult>();
+                        DetectionOverlayCanvas.Width = image.PixelWidth;
+                        DetectionOverlayCanvas.Height = image.PixelHeight;
+                        RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
+                    }
+                    // 标记跟随识别结果更新，不在每个预览帧重复清空、计算和创建控件。
+                    ResetImageViewButton.IsEnabled = true;
+                    if (!_imageViewAdjusted) ResetImageView();
+                    ImageHintPanel.Visibility = Visibility.Collapsed;
+                    UpdateControlAvailability();
+                });
+            }
+            catch (InvalidOperationException) when (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            {
                 lock (_frameDispatchLock)
                 {
-                    image = _pendingImage;
                     _pendingImage = null;
                     _frameDispatchPending = false;
                 }
-                if (image is null || _isReleasing) return;
-                _latestImage = image;
-                CameraImage.Source = image;
-                if (CameraImageCanvas.Width != image.PixelWidth || CameraImageCanvas.Height != image.PixelHeight)
-                {
-                    CameraImageCanvas.Width = image.PixelWidth;
-                    CameraImageCanvas.Height = image.PixelHeight;
-                    CameraImage.Width = image.PixelWidth;
-                    CameraImage.Height = image.PixelHeight;
-                    _imageViewAdjusted = false;
-                    _detectionResults = Array.Empty<ShapeDetectionResult>();
-                    DetectionOverlayCanvas.Width = image.PixelWidth;
-                    DetectionOverlayCanvas.Height = image.PixelHeight;
-                    RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
-                }
-                // 标记跟随识别结果更新，不在每个预览帧重复清空、计算和创建控件。
-                ResetImageViewButton.IsEnabled = true;
-                if (!_imageViewAdjusted) ResetImageView();
-                ImageHintPanel.Visibility = Visibility.Collapsed;
-                UpdateControlAvailability();
-            });
+            }
+        }
+
+        if (recognitionFrame is null) return;
+        try
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal,
+                () => StartRecognitionForFrame(recognitionFrame, recognitionDeadline));
         }
         catch (InvalidOperationException) when (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
         {
-            lock (_frameDispatchLock)
-            {
-                _pendingImage = null;
-                _frameDispatchPending = false;
-            }
+            recognitionFrame.Dispose();
+            Interlocked.CompareExchange(ref _recognitionState,
+                RecognitionIdle, RecognitionFrameClaimed);
         }
     }
 
@@ -809,6 +851,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         else
         {
             _templateRecognitionTimer.Stop();
+            Interlocked.Exchange(ref _recognitionState, RecognitionIdle);
+            _recognitionCancellation?.Cancel();
             _detectionResults = Array.Empty<ShapeDetectionResult>();
             RenderDetectionOverlay(CameraImageCanvas.Width, CameraImageCanvas.Height);
             SetStatus("模板识别已关闭");
@@ -839,30 +883,79 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         if (_isReleasing || _recognitionTask is { IsCompleted: false } ||
             EnableTemplateRecognitionCheckBox.IsChecked != true || _service?.IsCapturing != true ||
-            _templateRecognitionSession is not { } session || _latestImage is not { } image)
+            _templateRecognitionSession is null)
         {
             return;
         }
 
-        _recognitionTask = DetectAndRenderAsync(session, image);
+        if (Volatile.Read(ref _recognitionState) != RecognitionIdle) return;
+
+        long deadline = Stopwatch.GetTimestamp() + (long)Math.Ceiling(
+            _templateRecognitionInterval.TotalSeconds * Stopwatch.Frequency);
+        Volatile.Write(ref _recognitionRequestDeadline, deadline);
+        if (Interlocked.CompareExchange(ref _recognitionState,
+                RecognitionFrameRequested, RecognitionIdle) != RecognitionIdle)
+        {
+            return;
+        }
     }
 
-    private async Task DetectAndRenderAsync(IShapeTemplateSession session, BitmapSource image)
+    private void StartRecognitionForFrame(VisionCameraGray8Frame frame, long deadline)
     {
+        if (Volatile.Read(ref _recognitionState) != RecognitionFrameClaimed ||
+            _isReleasing || _recognitionTask is { IsCompleted: false } ||
+            EnableTemplateRecognitionCheckBox.IsChecked != true || _service?.IsCapturing != true ||
+            _templateRecognitionSession is not { } session)
+        {
+            frame.Dispose();
+            Interlocked.CompareExchange(ref _recognitionState,
+                RecognitionIdle, RecognitionFrameClaimed);
+            return;
+        }
+
+        long remainingTicks = deadline - Stopwatch.GetTimestamp();
+        TimeSpan remaining = TimeSpan.FromSeconds((double)remainingTicks / Stopwatch.Frequency);
+        if (remaining <= TimeSpan.Zero)
+        {
+            frame.Dispose();
+            Interlocked.CompareExchange(ref _recognitionState,
+                RecognitionIdle, RecognitionFrameClaimed);
+            return;
+        }
+        _recognitionTask = DetectAndRenderAsync(session, frame, remaining, deadline);
+    }
+
+    private async Task DetectAndRenderAsync(IShapeTemplateSession session,
+        VisionCameraGray8Frame frame, TimeSpan remaining, long deadline)
+    {
+        using var cancellation = new CancellationTokenSource(remaining);
+        _recognitionCancellation = cancellation;
         try
         {
-            IReadOnlyList<ShapeDetectionResult> results = await Task.Run(() => DetectFromImage(session, image));
-            if (_isReleasing || EnableTemplateRecognitionCheckBox.IsChecked != true ||
-                CameraImageCanvas.Width != image.PixelWidth || CameraImageCanvas.Height != image.PixelHeight)
+            IReadOnlyList<ShapeDetectionResult> results = await Task.Run(() => session.DetectGray8(
+                frame.Pixels, frame.Width, frame.Height, frame.Stride,
+                cancellationToken: cancellation.Token));
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(frame.CapturedTimestamp);
+            if (cancellation.IsCancellationRequested || Stopwatch.GetTimestamp() >= deadline ||
+                _isReleasing || EnableTemplateRecognitionCheckBox.IsChecked != true ||
+                CameraImageCanvas.Width != frame.Width || CameraImageCanvas.Height != frame.Height)
             {
                 return;
             }
 
             _detectionResults = results;
-            RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
+            RenderDetectionOverlay(frame.Width, frame.Height);
+            SetStatus($"模板与圆识别完成：{elapsed.TotalMilliseconds:F0} ms");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            if (!_isReleasing && EnableTemplateRecognitionCheckBox.IsChecked == true &&
+                Stopwatch.GetTimestamp() >= deadline)
+                SetStatus($"识别超过 {_templateRecognitionInterval.TotalMilliseconds:F0} ms，已丢弃过期帧");
         }
         catch (Exception exception)
         {
+            if (cancellation.IsCancellationRequested) return;
             if (!_isReleasing)
             {
                 _detectionResults = Array.Empty<ShapeDetectionResult>();
@@ -876,17 +969,13 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 SetStatus($"模板识别失败：{exception.Message}");
             }
         }
-    }
-
-    private static IReadOnlyList<ShapeDetectionResult> DetectFromImage(IShapeTemplateSession session, BitmapSource image)
-    {
-        BitmapSource bgraImage = image.Format == PixelFormats.Bgra32
-            ? image
-            : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
-        int stride = checked(bgraImage.PixelWidth * 4);
-        var pixels = new byte[checked(stride * bgraImage.PixelHeight)];
-        bgraImage.CopyPixels(pixels, stride, 0);
-        return session.DetectBgra32(pixels, bgraImage.PixelWidth, bgraImage.PixelHeight, stride);
+        finally
+        {
+            if (ReferenceEquals(_recognitionCancellation, cancellation)) _recognitionCancellation = null;
+            frame.Dispose();
+            Interlocked.CompareExchange(ref _recognitionState,
+                RecognitionIdle, RecognitionFrameClaimed);
+        }
     }
 
     private void RenderDetectionOverlay(double imageWidth, double imageHeight)
@@ -909,19 +998,35 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             Canvas.SetTop(rectangle, result.Y);
             DetectionOverlayCanvas.Children.Add(rectangle);
 
+            if (result.Circle is not { } circle) continue;
+            var circleOutline = new ShapeEllipse
+            {
+                Width = circle.DiameterPixels,
+                Height = circle.DiameterPixels,
+                Stroke = Brushes.White,
+                StrokeThickness = Math.Max(2, Math.Min(imageWidth, imageHeight) / 600),
+                Fill = Brushes.Transparent
+            };
+            Canvas.SetLeft(circleOutline, circle.CenterX - circle.DiameterPixels / 2.0);
+            Canvas.SetTop(circleOutline, circle.CenterY - circle.DiameterPixels / 2.0);
+            DetectionOverlayCanvas.Children.Add(circleOutline);
+
             var center = new ShapeEllipse { Width = 10, Height = 10, Fill = Brushes.Yellow, Stroke = Brushes.Black, StrokeThickness = 1 };
-            Canvas.SetLeft(center, result.X + result.Width / 2.0 - center.Width / 2.0);
-            Canvas.SetTop(center, result.Y + result.Height / 2.0 - center.Height / 2.0);
+            Canvas.SetLeft(center, circle.CenterX - center.Width / 2.0);
+            Canvas.SetTop(center, circle.CenterY - center.Height / 2.0);
             DetectionOverlayCanvas.Children.Add(center);
         }
 
         if (EnableGeometryCalculationCheckBox.IsChecked != true) return;
-        if (_detectionResults.Count != 4)
+        ShapeDetectionResult[] circleResults = _detectionResults
+            .Where(result => result.Circle is not null)
+            .ToArray();
+        if (circleResults.Length != 4)
         {
-            ShowGeometryUnavailable($"需四个目标，当前 {_detectionResults.Count} 个");
+            ShowGeometryUnavailable($"需识别四个黑圆，当前 {circleResults.Length} 个");
             return;
         }
-        if (!TryGetDiagonals(_detectionResults, out DetectionCenter firstStart, out DetectionCenter firstEnd,
+        if (!TryGetDiagonals(circleResults, out DetectionCenter firstStart, out DetectionCenter firstEnd,
                 out DetectionCenter secondStart, out DetectionCenter secondEnd))
         {
             ShowGeometryUnavailable("非凸四边形：四点重合、共线或存在内点");
@@ -932,14 +1037,14 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         double millimetersPerPixel = 0;
         if (double.IsFinite(physicalWidthMillimeters) && physicalWidthMillimeters > 0)
         {
-            foreach (ShapeDetectionResult result in _detectionResults)
+            foreach (ShapeDetectionResult result in circleResults)
             {
-                if (result.Width <= 0)
+                if (result.Circle is not { DiameterPixels: > 0 } circle)
                 {
                     millimetersPerPixel = 0;
                     break;
                 }
-                millimetersPerPixel += physicalWidthMillimeters / result.Width / 4;
+                millimetersPerPixel += physicalWidthMillimeters / circle.DiameterPixels / 4;
             }
         }
         double firstPixelLength = DrawDiagonal(firstStart, firstEnd, imageWidth, imageHeight);
@@ -1042,7 +1147,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         for (int i = 0; i < points.Length; i++)
         {
             ShapeDetectionResult result = results[i];
-            points[i] = new DetectionCenter(result.X + result.Width / 2.0, result.Y + result.Height / 2.0);
+            if (result.Circle is not { } circle) return false;
+            points[i] = new DetectionCenter(circle.CenterX, circle.CenterY);
             // 保持 D1 从最左（同 X 时最上）的点出发，避免识别结果排序变化导致 D1/D2 对调。
             if (i > 0 && (points[i].X < points[0].X ||
                 (points[i].X == points[0].X && points[i].Y < points[0].Y)))

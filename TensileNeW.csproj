@@ -154,6 +154,7 @@
     <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\opencv\LICENSE" DestinationFiles="$(OutDir)ShapeTemplateNative\OpenCV-LICENSE.txt" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\shape_based_matching\LICENSE" DestinationFiles="$(OutDir)ShapeTemplateNative\shape-based-matching-LICENSE.txt" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\shape_based_matching\MIPP-LICENSE.txt" DestinationFiles="$(OutDir)ShapeTemplateNative\MIPP-LICENSE.txt" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\ED_Lib\LICENSE" DestinationFiles="$(OutDir)ShapeTemplateNative\ED-Lib-LICENSE.txt" SkipUnchangedFiles="true" />
   </Target>
 
   <Target Name="CopyShapeTemplateNativeToPublishDirectory" AfterTargets="Publish">
@@ -164,6 +165,7 @@
     <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\opencv\LICENSE" DestinationFiles="$(PublishDir)ShapeTemplateNative\OpenCV-LICENSE.txt" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\shape_based_matching\LICENSE" DestinationFiles="$(PublishDir)ShapeTemplateNative\shape-based-matching-LICENSE.txt" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\shape_based_matching\MIPP-LICENSE.txt" DestinationFiles="$(PublishDir)ShapeTemplateNative\MIPP-LICENSE.txt" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)ShapeTemplateConsumer\native\line2DupBridge\third_party\ED_Lib\LICENSE" DestinationFiles="$(PublishDir)ShapeTemplateNative\ED-Lib-LICENSE.txt" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

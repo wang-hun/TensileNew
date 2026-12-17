@@ -34,6 +34,9 @@ public interface IShapeTemplateSession : IDisposable
     IReadOnlyList<ShapeDetectionResult> DetectBgra32(byte[] pixels, int width, int height, int stride,
         ShapeDetectionOptions? options = null);
 
+    IReadOnlyList<ShapeDetectionResult> DetectGray8(byte[] pixels, int width, int height, int stride,
+        ShapeDetectionOptions? options = null, CancellationToken cancellationToken = default);
+
     IReadOnlyList<ShapeDetectionResult> DetectEncoded(byte[] encodedImage,
         ShapeDetectionOptions? options = null);
 }
@@ -106,6 +109,10 @@ public sealed class ShapeTemplateConsumer : IShapeTemplateConsumer
 
         public IReadOnlyList<ShapeDetectionResult> DetectBgra32(byte[] pixels, int width, int height, int stride,
             ShapeDetectionOptions? options = null) => detector.DetectBgra32(pixels, width, height, stride, options);
+
+        public IReadOnlyList<ShapeDetectionResult> DetectGray8(byte[] pixels, int width, int height, int stride,
+            ShapeDetectionOptions? options = null, CancellationToken cancellationToken = default) =>
+            detector.DetectGray8(pixels, width, height, stride, options, cancellationToken);
 
         public IReadOnlyList<ShapeDetectionResult> DetectEncoded(byte[] encodedImage, ShapeDetectionOptions? options = null) =>
             detector.DetectEncoded(encodedImage, options);

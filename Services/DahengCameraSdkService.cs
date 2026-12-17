@@ -247,11 +247,16 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
             }
 
             int length = checked(width * height);
-            byte[] pixels = new byte[length];
-            Marshal.Copy(source, pixels, 0, length);
-            BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, pixels, width);
-            image.Freeze();
-            FrameArrived?.Invoke(this, new VisionCameraFrameEventArgs(image));
+            VisionCameraGray8Frame grayFrame = VisionCameraGray8Frame.Rent(width, height, width);
+            try
+            {
+                byte[] pixels = grayFrame.Pixels;
+                Marshal.Copy(source, pixels, 0, length);
+                BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, pixels, width);
+                image.Freeze();
+                FrameArrived?.Invoke(this, new VisionCameraFrameEventArgs(image, grayFrame));
+            }
+            finally { grayFrame.Dispose(); }
             return true;
         }
         finally { frame.Destroy(); }

@@ -11,11 +11,19 @@ endif()
 
 add_library(ShapeTemplateNative SHARED
     bridge.cpp
-    third_party/shape_based_matching/line2Dup.cpp)
+    circle_bridge.cpp
+    third_party/shape_based_matching/line2Dup.cpp
+    third_party/ED_Lib/ED.cpp
+    third_party/ED_Lib/EDPF.cpp
+    third_party/ED_Lib/EDLines.cpp
+    third_party/ED_Lib/EDCircles.cpp
+    third_party/ED_Lib/EDColor.cpp
+    third_party/ED_Lib/NFA.cpp)
 target_compile_features(ShapeTemplateNative PRIVATE cxx_std_17)
 target_include_directories(ShapeTemplateNative PRIVATE
     third_party/shape_based_matching
     third_party/shape_based_matching/MIPP
+    third_party/ED_Lib
     "${OPENCV_INCLUDE_DIR}")
 target_link_libraries(ShapeTemplateNative PRIVATE "${OPENCV_IMPORT_LIB}")
 target_compile_definitions(ShapeTemplateNative PRIVATE MIPP_NO_INTRINSICS)

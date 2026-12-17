@@ -129,6 +129,22 @@ extern "C" __declspec(dllexport) int shape_match_bgra32(
     }
 }
 
+extern "C" __declspec(dllexport) int shape_match_gray8(
+    void* handle, const unsigned char* pixels, int width, int height, int stride,
+    float threshold, float overlap, int region_x, int region_y, int region_width, int region_height,
+    ShapeMatchResult* output, int capacity, char* error, int error_capacity) {
+    try {
+        if (!handle || !pixels || width <= 0 || height <= 0 || stride < width)
+            throw std::runtime_error("Invalid GRAY8 image buffer");
+        const cv::Mat gray(height, width, CV_8UC1, const_cast<unsigned char*>(pixels), stride);
+        return match_gray(*static_cast<ShapeDetector*>(handle), gray, threshold, overlap,
+            region_x, region_y, region_width, region_height, output, capacity);
+    } catch (const std::exception& exception) {
+        set_error(error, error_capacity, exception.what());
+        return -1;
+    }
+}
+
 extern "C" __declspec(dllexport) int shape_match_encoded(
     void* handle, const unsigned char* encoded, int encoded_length,
     float threshold, float overlap, ShapeMatchResult* output, int capacity, char* error, int error_capacity) {

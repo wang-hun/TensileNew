@@ -37,6 +37,15 @@ internal static class ShapeTemplateNative
             matches, matches.Length, error, error.Capacity), options.MaximumResults);
     }
 
+    internal static IReadOnlyList<ShapeDetectionResult> MatchGray8(IntPtr detector,
+        byte[] pixels, int width, int height, int stride, ShapeDetectionOptions options)
+    {
+        ShapeDetectionRegion region = options.Region ?? new ShapeDetectionRegion(0, 0, width, height);
+        return InvokeMatch((matches, error) => ShapeMatchGray8(detector, pixels, width, height, stride,
+            options.MinimumScore, options.MaximumOverlap, region.X, region.Y, region.Width, region.Height,
+            matches, matches.Length, error, error.Capacity), options.MaximumResults);
+    }
+
     internal static IReadOnlyList<ShapeDetectionResult> MatchEncoded(IntPtr detector,
         byte[] encodedImage, ShapeDetectionOptions options)
     {
@@ -96,6 +105,11 @@ internal static class ShapeTemplateNative
 
     [DllImport(LibraryName, EntryPoint = "shape_match_bgra32", CallingConvention = CallingConvention.Cdecl)]
     private static extern int ShapeMatchBgra32(IntPtr detector, byte[] pixels, int width, int height, int stride,
+        float threshold, float overlap, int regionX, int regionY, int regionWidth, int regionHeight,
+        [Out] NativeMatch[] output, int capacity, StringBuilder error, int errorCapacity);
+
+    [DllImport(LibraryName, EntryPoint = "shape_match_gray8", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ShapeMatchGray8(IntPtr detector, byte[] pixels, int width, int height, int stride,
         float threshold, float overlap, int regionX, int regionY, int regionWidth, int regionHeight,
         [Out] NativeMatch[] output, int capacity, StringBuilder error, int errorCapacity);
 

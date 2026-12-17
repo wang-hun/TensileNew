@@ -250,42 +250,56 @@ public sealed class MvsCameraSdkService : IVisionCameraService
 
         int width = (int)frame.frameInfo.width;
         int height = (int)frame.frameInfo.height;
-        int length = checked(width * height * 3);
-        byte[] pixels;
+        int length = checked(width * height);
+        VisionCameraGray8Frame grayFrame = VisionCameraGray8Frame.Rent(width, height, width);
+        byte[] pixels = grayFrame.Pixels;
         try
         {
-            if (length > capacity)
+            if (frame.frameInfo.pixelFormat == IMVDefine.IMV_EPixelType.gvspPixelMono8 &&
+                frame.frameInfo.paddingX == 0 && frame.frameInfo.paddingY == 0)
             {
-                if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
-                buffer = Marshal.AllocHGlobal(length);
-                capacity = length;
+                Marshal.Copy(frame.pData, pixels, 0, length);
             }
-            IMVDefine.IMV_PixelConvertParam conversion = new()
+            else
             {
-                nWidth = frame.frameInfo.width,
-                nHeight = frame.frameInfo.height,
-                ePixelFormat = frame.frameInfo.pixelFormat,
-                pSrcData = frame.pData,
-                nSrcDataLen = frame.frameInfo.size,
-                nPaddingX = frame.frameInfo.paddingX,
-                nPaddingY = frame.frameInfo.paddingY,
-                eBayerDemosaic = IMVDefine.IMV_EBayerDemosaic.demosaicBilinear,
-                eDstPixelFormat = IMVDefine.IMV_EPixelType.gvspPixelBGR8,
-                pDstBuf = buffer,
-                nDstBufSize = (uint)capacity
-            };
-            Check(_camera.IMV_PixelConvert(ref conversion), "转换图像");
-            pixels = new byte[length];
-            Marshal.Copy(buffer, pixels, 0, length);
+                if (length > capacity)
+                {
+                    if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+                    buffer = Marshal.AllocHGlobal(length);
+                    capacity = length;
+                }
+                IMVDefine.IMV_PixelConvertParam conversion = new()
+                {
+                    nWidth = frame.frameInfo.width,
+                    nHeight = frame.frameInfo.height,
+                    ePixelFormat = frame.frameInfo.pixelFormat,
+                    pSrcData = frame.pData,
+                    nSrcDataLen = frame.frameInfo.size,
+                    nPaddingX = frame.frameInfo.paddingX,
+                    nPaddingY = frame.frameInfo.paddingY,
+                    eBayerDemosaic = IMVDefine.IMV_EBayerDemosaic.demosaicBilinear,
+                    eDstPixelFormat = IMVDefine.IMV_EPixelType.gvspPixelMono8,
+                    pDstBuf = buffer,
+                    nDstBufSize = (uint)capacity
+                };
+                Check(_camera.IMV_PixelConvert(ref conversion), "转换灰度图像");
+                Marshal.Copy(buffer, pixels, 0, length);
+            }
+        }
+        catch
+        {
+            grayFrame.Dispose();
+            throw;
         }
         finally
         {
             _camera.IMV_ReleaseFrame(ref frame);
         }
 
-        BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr24, null, pixels, width * 3);
+        BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, pixels, width);
         image.Freeze();
-        FrameArrived?.Invoke(this, new VisionCameraFrameEventArgs(image));
+        try { FrameArrived?.Invoke(this, new VisionCameraFrameEventArgs(image, grayFrame)); }
+        finally { grayFrame.Dispose(); }
     }
 
     private void StopCaptureCore()

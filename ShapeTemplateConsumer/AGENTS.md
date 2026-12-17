@@ -9,6 +9,8 @@
 - 独立解析并校验 `recognition-options.json` 的八项配置，经会话 `RecognitionOptions` 暴露导出快照；角度/倍率范围及步长不补造模型姿态。最低相似度、去重阈值作为所有检测入口的默认选项，显式检测选项整体覆盖。兼容旧两文件包，快照为 `null`、检测默认值保持 `60` / `0.3`；新配置无效则拒绝加载。
 - 提供 Debug 启动及打包工具共用的原生模板文件选择窗口；所选文件必须在窗口关闭前完成模块校验。
 - 在打开模板包时由模块内 native bridge 用 `line2Dup::Detector::readClass()` 还原已训练模型；识别只调用 native `match()`，不调用 `shape_create()`。
+- 每个模板匹配框的左、上、右、下各固定扩展 10 px 作为后处理 ROI；只接受白底黑圆，完整复用 DICE 标定页的两档缩放、中值核 5、EDCircles 候选、阈值 20 的径向 Sobel 卡尺、内点重拟合与完整圆筛选，极性固定为 `DarkInside`（径向黑到白）。不得以 Otsu、轮廓、圆度、模板中心距离或模板宽度差门槛替代或追加筛选。同一帧最多四个目标 ROI 在 UI 线程外并行运行；ED_Lib 的 NFA 可变查询缓存使用逐线程存储以避免数据竞争，但计算公式不得修改。圆测量失败时保留模板匹配结果，但 `Circle` 为 `null`；下游忽略无圆结果，仅当有效圆恰好四个时计算几何，有效圆少于或多于四个均失败，模板目标总数不构成前置条件，且不得回退到模板框中心或宽度。
+- 实时工业相机入口使用 `IShapeTemplateSession.DetectGray8`，直接将 SDK 的 `GRAY8` 内存传给 native `shape_match_gray8`；不得经 WPF `BitmapSource` 转 BGRA、编码图片或文件中转。取消/超时在 native 模板匹配返回后必须立即阻断圆后处理，圆并行循环也必须响应取消。`DetectBgra32` 仅作为通用兼容入口保留。
 - 提供唯一的主程序接入契约：`IShapeTemplateConsumer` / `IShapeTemplateSession`。
 - 维护模板模型、检测算法、选项校验和模块内部实现。
 
@@ -16,7 +18,7 @@
 
 - `MainWindow`、`Services`、`Models`、`Controls` 等目录只能依赖本目录公开的接口及接口 DTO；检测器与包解析器必须保持 `internal`，不得从模块外实例化或调用，也禁止复制识别算法。
 - 所有模板选择、解析、模型生命周期、发布目录解析和检测逻辑必须留在本目录。模块外只能调用公开入口并消费会话接口返回的结果；附加调试器时调用 `SelectAndOpenExternal()`，发布运行时调用 `OpenSingleBundled()` 从 `AppContext.BaseDirectory/ShapeTemplates/` 定位唯一模板。
-- 接口不暴露 `OpenCvSharp.Mat`、OpenCV 节点、native 指针或模块内部模型类型，避免依赖向主模块扩散。
+- 接口不暴露 `OpenCvSharp.Mat`、OpenCV 节点、native 指针或模块内部模型类型；圆测量仅通过 `ShapeDetectionResult.Circle` 的圆心和像素直径 DTO 暴露，避免依赖向主模块扩散。
 - 唯一允许的 UI 是 `.dctemplate.zip` 原生文件选择及无效文件重选提示；不得在本模块新增产品页面、PLC/试验控制、相机采集、自动识别流程、持久化或设置项。
 - 不新增独立 .NET DLL/项目；本目录 C# 源码由 `TensileNeW.csproj` 编译。native bridge 在本目录内由 CMake 构建，使用随模块提供的 line2Dup 源码及匹配版本的 OpenCV 4.13 x64 运行库。
 - 修改包格式或公开接口时，同步更新本目录 `README.md`、根 `AGENTS.md` 与 `Services/AGENTS.md` 的跨层导航。
@@ -25,5 +27,5 @@
 
 - `OpenCvSharp4` 与 `OpenCvSharp4.runtime.win` 版本必须一致。
 - builder 与 InstallerBuilder 通过链接本目录的包校验/选择源码复用同一实现（识别配置 DTO 随 `ShapeTemplatePackage.cs` 一同编译）；两者保持控制台 `Exe`，启用 WPF 仅用于原生文件选择器，入口必须为 STA。
-- 主项目构建前先用 CMake/VS x64 构建 `native/line2DupBridge`；主项目在输出目录及发布目录的 `ShapeTemplateNative/` 子目录并列部署 bridge、OpenCV 4.13 runtime 和 app-local MSVC CRT（`concrt140.dll`、`msvcp140.dll`、`vcruntime140.dll`、`vcruntime140_1.dll`）。不得放在发布根目录（builder 要求根 DLL 数量为 0）。
+- 主项目构建前先用 CMake/VS x64 构建 `native/line2DupBridge`；bridge 同时编译逐文件复制自 DICE 的 MIT `third_party/ED_Lib` 源码和 `ed_find_circles` 入口。主项目在输出目录及发布目录的 `ShapeTemplateNative/` 子目录并列部署 bridge、OpenCV 4.13 runtime、ED_Lib 许可证和 app-local MSVC CRT（`concrt140.dll`、`msvcp140.dll`、`vcruntime140.dll`、`vcruntime140_1.dll`）。不得放在发布根目录（builder 要求根 DLL 数量为 0）。
 - 验证 native CTest 的 YAML 还原/匹配闭环及主项目构建；输出目录和发布目录均应确认上述 DLL 存在，builder 输出必须位于仓库外。
