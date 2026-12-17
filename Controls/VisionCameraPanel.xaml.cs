@@ -876,6 +876,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private void RenderDetectionOverlay(double imageWidth, double imageHeight)
     {
         DetectionOverlayCanvas.Children.Clear();
+        GeometryDimensionsPanel.Visibility = Visibility.Collapsed;
         if (imageWidth <= 0 || imageHeight <= 0) return;
 
         foreach (ShapeDetectionResult result in _detectionResults)
@@ -906,11 +907,12 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         double millimetersPerPixel = physicalWidthMillimeters > 0 && _detectionResults.All(result => result.Width > 0)
             ? _detectionResults.Average(result => physicalWidthMillimeters / result.Width)
             : 0;
-        DrawDiagonal(hull[0], hull[2], 1, millimetersPerPixel, imageWidth, imageHeight);
-        DrawDiagonal(hull[1], hull[3], 2, millimetersPerPixel, imageWidth, imageHeight);
+        FirstDiagonalText.Text = DrawDiagonal(hull[0], hull[2], 1, millimetersPerPixel, imageWidth, imageHeight);
+        SecondDiagonalText.Text = DrawDiagonal(hull[1], hull[3], 2, millimetersPerPixel, imageWidth, imageHeight);
+        GeometryDimensionsPanel.Visibility = Visibility.Visible;
     }
 
-    private void DrawDiagonal(DetectionCenter start, DetectionCenter end, int index, double millimetersPerPixel,
+    private string DrawDiagonal(DetectionCenter start, DetectionCenter end, int index, double millimetersPerPixel,
         double imageWidth, double imageHeight)
     {
         var line = new ShapeLine
@@ -925,25 +927,10 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         };
         DetectionOverlayCanvas.Children.Add(line);
 
-        double midpointX = (start.X + end.X) / 2;
-        double midpointY = (start.Y + end.Y) / 2;
         double pixelLength = Math.Sqrt(Math.Pow(end.X - start.X, 2) + Math.Pow(end.Y - start.Y, 2));
-        string dimension = millimetersPerPixel > 0
+        return millimetersPerPixel > 0
             ? $"D{index}: {pixelLength * millimetersPerPixel:F2} mm"
             : $"D{index}: 标定不可用";
-        var label = new TextBlock
-        {
-            Text = dimension,
-            FontSize = Math.Clamp(Math.Min(imageWidth, imageHeight) / 40, 16, 36),
-            FontWeight = FontWeights.Bold,
-            Foreground = Brushes.White,
-            Background = new SolidColorBrush(Color.FromArgb(210, 17, 24, 39)),
-            Padding = new Thickness(6, 3, 6, 3),
-            IsHitTestVisible = false
-        };
-        Canvas.SetLeft(label, Math.Clamp(midpointX + 8, 0, Math.Max(0, imageWidth - 180)));
-        Canvas.SetTop(label, Math.Clamp(midpointY + 8, 0, Math.Max(0, imageHeight - 48)));
-        DetectionOverlayCanvas.Children.Add(label);
     }
 
     private static IReadOnlyList<DetectionCenter> GetConvexHull(IReadOnlyList<ShapeDetectionResult> results)
