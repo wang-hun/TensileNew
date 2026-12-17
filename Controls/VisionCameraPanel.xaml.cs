@@ -24,7 +24,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private const double MinimumPreviewHeight = 120;
     private readonly DispatcherTimer _parameterTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _saveTimer = new();
-    private readonly DispatcherTimer _templateRecognitionTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly DispatcherTimer _templateRecognitionTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(300) };
     private IVisionCameraService? _service;
     private IShapeTemplateSession? _templateRecognitionSession;
     private IReadOnlyList<ShapeDetectionResult> _detectionResults = Array.Empty<ShapeDetectionResult>();
@@ -709,10 +709,11 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                     CameraImage.Height = image.PixelHeight;
                     _imageViewAdjusted = false;
                     _detectionResults = Array.Empty<ShapeDetectionResult>();
+                    DetectionOverlayCanvas.Width = image.PixelWidth;
+                    DetectionOverlayCanvas.Height = image.PixelHeight;
+                    RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
                 }
-                DetectionOverlayCanvas.Width = image.PixelWidth;
-                DetectionOverlayCanvas.Height = image.PixelHeight;
-                RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
+                // 标记跟随识别结果更新，不在每个预览帧重复清空、计算和创建控件。
                 ResetImageViewButton.IsEnabled = true;
                 if (!_imageViewAdjusted) ResetImageView();
                 ImageHintPanel.Visibility = Visibility.Collapsed;
@@ -858,7 +859,18 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
         catch (Exception exception)
         {
-            if (!_isReleasing) SetStatus($"模板识别失败：{exception.Message}");
+            if (!_isReleasing)
+            {
+                _detectionResults = Array.Empty<ShapeDetectionResult>();
+                RenderDetectionOverlay(CameraImageCanvas.Width, CameraImageCanvas.Height);
+                if (EnableGeometryCalculationCheckBox.IsChecked == true)
+                {
+                    GeometryStatusText.Text = $"识别失败：{exception.Message}";
+                    GeometryStatusText.Visibility = Visibility.Visible;
+                    GeometryDimensionsPanel.Visibility = Visibility.Visible;
+                }
+                SetStatus($"模板识别失败：{exception.Message}");
+            }
         }
     }
 
@@ -899,16 +911,45 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             DetectionOverlayCanvas.Children.Add(center);
         }
 
-        if (EnableGeometryCalculationCheckBox.IsChecked != true || _detectionResults.Count != 4) return;
-        IReadOnlyList<DetectionCenter> hull = GetConvexHull(_detectionResults);
-        if (hull.Count != 4) return;
+        if (EnableGeometryCalculationCheckBox.IsChecked != true) return;
+        if (_detectionResults.Count != 4)
+        {
+            ShowGeometryUnavailable($"需四个目标，当前 {_detectionResults.Count} 个");
+            return;
+        }
+        if (!TryGetDiagonals(_detectionResults, out DetectionCenter firstStart, out DetectionCenter firstEnd,
+                out DetectionCenter secondStart, out DetectionCenter secondEnd))
+        {
+            ShowGeometryUnavailable("四点重合、共线或存在内点");
+            return;
+        }
 
         double physicalWidthMillimeters = _templateRecognitionSession?.PhysicalWidthMillimeters ?? 0;
-        double millimetersPerPixel = physicalWidthMillimeters > 0 && _detectionResults.All(result => result.Width > 0)
-            ? _detectionResults.Average(result => physicalWidthMillimeters / result.Width)
-            : 0;
-        FirstDiagonalText.Text = DrawDiagonal(hull[0], hull[2], 1, millimetersPerPixel, imageWidth, imageHeight);
-        SecondDiagonalText.Text = DrawDiagonal(hull[1], hull[3], 2, millimetersPerPixel, imageWidth, imageHeight);
+        double millimetersPerPixel = 0;
+        if (double.IsFinite(physicalWidthMillimeters) && physicalWidthMillimeters > 0)
+        {
+            foreach (ShapeDetectionResult result in _detectionResults)
+            {
+                if (result.Width <= 0)
+                {
+                    millimetersPerPixel = 0;
+                    break;
+                }
+                millimetersPerPixel += physicalWidthMillimeters / result.Width / 4;
+            }
+        }
+        FirstDiagonalText.Text = DrawDiagonal(firstStart, firstEnd, 1, millimetersPerPixel, imageWidth, imageHeight);
+        SecondDiagonalText.Text = DrawDiagonal(secondStart, secondEnd, 2, millimetersPerPixel, imageWidth, imageHeight);
+        GeometryStatusText.Visibility = Visibility.Collapsed;
+        GeometryDimensionsPanel.Visibility = Visibility.Visible;
+    }
+
+    private void ShowGeometryUnavailable(string reason)
+    {
+        FirstDiagonalText.Text = "D1: --";
+        SecondDiagonalText.Text = "D2: --";
+        GeometryStatusText.Text = reason;
+        GeometryStatusText.Visibility = Visibility.Visible;
         GeometryDimensionsPanel.Visibility = Visibility.Visible;
     }
 
@@ -927,40 +968,51 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         };
         DetectionOverlayCanvas.Children.Add(line);
 
-        double pixelLength = Math.Sqrt(Math.Pow(end.X - start.X, 2) + Math.Pow(end.Y - start.Y, 2));
+        double dx = end.X - start.X;
+        double dy = end.Y - start.Y;
+        double pixelLength = Math.Sqrt(dx * dx + dy * dy);
         return millimetersPerPixel > 0
             ? $"D{index}: {pixelLength * millimetersPerPixel:F2} mm"
             : $"D{index}: 标定不可用";
     }
 
-    private static IReadOnlyList<DetectionCenter> GetConvexHull(IReadOnlyList<ShapeDetectionResult> results)
+    private static bool TryGetDiagonals(IReadOnlyList<ShapeDetectionResult> results,
+        out DetectionCenter firstStart, out DetectionCenter firstEnd,
+        out DetectionCenter secondStart, out DetectionCenter secondEnd)
     {
-        DetectionCenter[] points = results
-            .Select(result => new DetectionCenter(result.X + result.Width / 2.0, result.Y + result.Height / 2.0))
-            .OrderBy(point => point.X)
-            .ThenBy(point => point.Y)
-            .ToArray();
-        if (points.Length < 3) return Array.Empty<DetectionCenter>();
-
-        var lower = new List<DetectionCenter>();
-        foreach (DetectionCenter point in points)
+        firstStart = firstEnd = secondStart = secondEnd = default;
+        if (results.Count != 4) return false;
+        Span<DetectionCenter> points = stackalloc DetectionCenter[4];
+        for (int i = 0; i < points.Length; i++)
         {
-            while (lower.Count >= 2 && Cross(lower[^2], lower[^1], point) <= 0) lower.RemoveAt(lower.Count - 1);
-            lower.Add(point);
+            ShapeDetectionResult result = results[i];
+            points[i] = new DetectionCenter(result.X + result.Width / 2.0, result.Y + result.Height / 2.0);
+            // 保持 D1 从最左（同 X 时最上）的点出发，避免识别结果排序变化导致 D1/D2 对调。
+            if (i > 0 && (points[i].X < points[0].X ||
+                (points[i].X == points[0].X && points[i].Y < points[0].Y)))
+                (points[0], points[i]) = (points[i], points[0]);
         }
 
-        var upper = new List<DetectionCenter>();
-        foreach (DetectionCenter point in points.Reverse())
+        // 四点只有三种连线配对。两线严格相交即为凸四边形的对角线，无需排序和构造凸包。
+        for (int opposite = 1; opposite < 4; opposite++)
         {
-            while (upper.Count >= 2 && Cross(upper[^2], upper[^1], point) <= 0) upper.RemoveAt(upper.Count - 1);
-            upper.Add(point);
+            int third = opposite == 1 ? 2 : 1;
+            int fourth = opposite == 3 ? 2 : 3;
+            if (!HaveOppositeSigns(Cross(points[0], points[opposite], points[third]),
+                    Cross(points[0], points[opposite], points[fourth])) ||
+                !HaveOppositeSigns(Cross(points[third], points[fourth], points[0]),
+                    Cross(points[third], points[fourth], points[opposite]))) continue;
+            firstStart = points[0];
+            firstEnd = points[opposite];
+            secondStart = points[third];
+            secondEnd = points[fourth];
+            return true;
         }
-
-        lower.RemoveAt(lower.Count - 1);
-        upper.RemoveAt(upper.Count - 1);
-        lower.AddRange(upper);
-        return lower;
+        return false;
     }
+
+    private static bool HaveOppositeSigns(double first, double second) =>
+        (first < 0 && second > 0) || (first > 0 && second < 0);
 
     private static double Cross(DetectionCenter origin, DetectionCenter first, DetectionCenter second) =>
         (first.X - origin.X) * (second.Y - origin.Y) - (first.Y - origin.Y) * (second.X - origin.X);
