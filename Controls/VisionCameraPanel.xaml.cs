@@ -21,7 +21,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private const double MinimumImageZoom = 0.1;
     private const double MaximumImageZoom = 16;
     private const double ImageZoomStep = 1.15;
-    private const double MinimumPreviewHeight = 120;
+    private const double MinimumPreviewHeight = 180;
     private readonly DispatcherTimer _parameterTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _saveTimer = new();
     private readonly DispatcherTimer _templateRecognitionTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(300) };
@@ -52,6 +52,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private bool _isLoadingDevices;
     private bool _isConnecting;
     private string? _connectedDeviceId;
+    private Func<double?>? _currentTensileDisplacementProvider;
     private readonly ScaleTransform _imageScale = new(1, 1);
     private readonly TranslateTransform _imageTranslation = new();
     private double _fitScale = 1;
@@ -100,9 +101,12 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     }
 
     public void Configure(IVisionCameraService service, VisionCameraPreferences preferences, Action<VisionCameraPreferences> savePreferences,
-        bool autoSetParameters, double exposure, double gain, Action<bool, double, double> saveParameterSettings)
+        bool autoSetParameters, double exposure, double gain, Func<double?> currentTensileDisplacementProvider,
+        Action<bool, double, double> saveParameterSettings)
     {
         _service = service;
+        _currentTensileDisplacementProvider = currentTensileDisplacementProvider
+            ?? throw new ArgumentNullException(nameof(currentTensileDisplacementProvider));
         EnableTemplateRecognitionCheckBox.IsEnabled = _templateRecognitionSession is not null;
         _preferences = preferences;
         _savePreferences = savePreferences;
@@ -938,9 +942,23 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 millimetersPerPixel += physicalWidthMillimeters / result.Width / 4;
             }
         }
-        FirstDiagonalText.Text = DrawDiagonal(firstStart, firstEnd, 1, millimetersPerPixel, imageWidth, imageHeight);
-        SecondDiagonalText.Text = DrawDiagonal(secondStart, secondEnd, 2, millimetersPerPixel, imageWidth, imageHeight);
-        GeometryStatusText.Visibility = Visibility.Collapsed;
+        double firstPixelLength = DrawDiagonal(firstStart, firstEnd, imageWidth, imageHeight);
+        double secondPixelLength = DrawDiagonal(secondStart, secondEnd, imageWidth, imageHeight);
+        FirstDiagonalText.Text = FormatDiagonal("D1", firstPixelLength, millimetersPerPixel);
+        SecondDiagonalText.Text = FormatDiagonal("D2", secondPixelLength, millimetersPerPixel);
+        if (TryGetLiftAdjustedMillimetersPerPixel(out double liftAdjustedMillimetersPerPixel, out string unavailableReason))
+        {
+            FirstDiagonalReference2Text.Text = FormatReference2("D1", firstPixelLength, liftAdjustedMillimetersPerPixel);
+            SecondDiagonalReference2Text.Text = FormatReference2("D2", secondPixelLength, liftAdjustedMillimetersPerPixel);
+            GeometryStatusText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            FirstDiagonalReference2Text.Text = "D1参考值2：--";
+            SecondDiagonalReference2Text.Text = "D2参考值2：--";
+            GeometryStatusText.Text = unavailableReason;
+            GeometryStatusText.Visibility = Visibility.Visible;
+        }
         GeometryDimensionsPanel.Visibility = Visibility.Visible;
     }
 
@@ -948,13 +966,14 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         FirstDiagonalText.Text = "D1: --";
         SecondDiagonalText.Text = "D2: --";
+        FirstDiagonalReference2Text.Text = "D1参考值2：--";
+        SecondDiagonalReference2Text.Text = "D2参考值2：--";
         GeometryStatusText.Text = reason;
         GeometryStatusText.Visibility = Visibility.Visible;
         GeometryDimensionsPanel.Visibility = Visibility.Visible;
     }
 
-    private string DrawDiagonal(DetectionCenter start, DetectionCenter end, int index, double millimetersPerPixel,
-        double imageWidth, double imageHeight)
+    private double DrawDiagonal(DetectionCenter start, DetectionCenter end, double imageWidth, double imageHeight)
     {
         var line = new ShapeLine
         {
@@ -971,9 +990,46 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         double dx = end.X - start.X;
         double dy = end.Y - start.Y;
         double pixelLength = Math.Sqrt(dx * dx + dy * dy);
-        return millimetersPerPixel > 0
-            ? $"D{index}: {pixelLength * millimetersPerPixel:F2} mm"
-            : $"D{index}: 标定不可用";
+        return pixelLength;
+    }
+
+    private static string FormatDiagonal(string name, double pixelLength, double millimetersPerPixel) =>
+        millimetersPerPixel > 0
+            ? $"{name}: {pixelLength * millimetersPerPixel:F2} mm"
+            : $"{name}: 标定不可用";
+
+    private static string FormatReference2(string name, double pixelLength, double millimetersPerPixel) =>
+        $"{name}参考值2：{pixelLength * millimetersPerPixel:F2} mm";
+
+    private bool TryGetLiftAdjustedMillimetersPerPixel(out double millimetersPerPixel, out string unavailableReason)
+    {
+        millimetersPerPixel = 0;
+        unavailableReason = string.Empty;
+        IShapeTemplateSession? session = _templateRecognitionSession;
+        double? liftDisplacementMillimeters = _currentTensileDisplacementProvider?.Invoke();
+        if (session is null)
+        {
+            unavailableReason = "参考值2不可用：未加载模板参数";
+            return false;
+        }
+        if (liftDisplacementMillimeters is not { } h || !double.IsFinite(h))
+        {
+            unavailableReason = "参考值2不可用：实时拉伸位移无效";
+            return false;
+        }
+
+        // d 在包内以 μm（即 μm/px）保存；除以 1000 转成 mm/px 后再代入 X = k0 - h*d/f。
+        double sensorPixelSizeMillimeters = session.SensorPixelSizeMicrometers / 1000d;
+        millimetersPerPixel = session.ReferenceMillimetersPerPixel
+            - h * sensorPixelSizeMillimeters / session.FocalLengthMillimeters;
+        if (!double.IsFinite(millimetersPerPixel) || millimetersPerPixel <= 0)
+        {
+            millimetersPerPixel = 0;
+            unavailableReason = "参考值2不可用：升起高度换算后的物理/像素比非正数";
+            return false;
+        }
+
+        return true;
     }
 
     private static bool TryGetDiagonals(IReadOnlyList<ShapeDetectionResult> results,

@@ -5,6 +5,7 @@
 ## 职责
 
 - 解析并校验 `.dctemplate.zip` 模板包。
+- 严格校验 `parameters.json` 的物理宽度、`d` / `f` / `k0` 及 `μm` / `mm` / `mm/px` 单位标记，并通过会话接口暴露这些独立业务元数据；参数不参与模型还原或识别。
 - 提供 Debug 启动及打包工具共用的原生模板文件选择窗口；所选文件必须在窗口关闭前完成模块校验。
 - 在打开模板包时由模块内 native bridge 用 `line2Dup::Detector::readClass()` 还原已训练模型；识别只调用 native `match()`，不调用 `shape_create()`。
 - 提供唯一的主程序接入契约：`IShapeTemplateConsumer` / `IShapeTemplateSession`。

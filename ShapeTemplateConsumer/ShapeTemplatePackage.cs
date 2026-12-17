@@ -12,14 +12,27 @@ internal sealed class ShapeTemplatePackage
     private const int MaximumParametersBytes = 64 * 1024;
     private readonly byte[] modelYaml;
 
-    private ShapeTemplatePackage(byte[] modelYaml, double physicalWidthMillimeters)
+    private ShapeTemplatePackage(byte[] modelYaml, double physicalWidthMillimeters,
+        double sensorPixelSizeMicrometers, double focalLengthMillimeters, double referenceMillimetersPerPixel)
     {
         this.modelYaml = modelYaml;
         PhysicalWidthMillimeters = physicalWidthMillimeters;
+        SensorPixelSizeMicrometers = sensorPixelSizeMicrometers;
+        FocalLengthMillimeters = focalLengthMillimeters;
+        ReferenceMillimetersPerPixel = referenceMillimetersPerPixel;
     }
 
     /// <summary>The independently configured horizontal physical width stored in parameters.json.</summary>
     public double PhysicalWidthMillimeters { get; }
+
+    /// <summary>The image sensor pixel size d, validated as micrometers.</summary>
+    public double SensorPixelSizeMicrometers { get; }
+
+    /// <summary>The physical focal length f, validated as millimeters.</summary>
+    public double FocalLengthMillimeters { get; }
+
+    /// <summary>The reference-plane physical-to-pixel ratio k0, validated as millimeters per pixel.</summary>
+    public double ReferenceMillimetersPerPixel { get; }
 
     internal byte[] ModelYaml => modelYaml;
 
@@ -44,11 +57,24 @@ internal sealed class ShapeTemplatePackage
                 ?? throw new InvalidDataException("parameters.json 为空。");
             if (!double.IsFinite(values.PhysicalWidthMillimeters) || values.PhysicalWidthMillimeters <= 0)
                 throw new InvalidDataException("physicalWidthMillimeters 必须是有限正数（毫米）。");
-            return new ShapeTemplatePackage(model, values.PhysicalWidthMillimeters);
+            if (!double.IsFinite(values.D) || values.D <= 0)
+                throw new InvalidDataException("d 必须是有限正数（微米）。");
+            if (!string.Equals(values.DUnit, "μm", StringComparison.Ordinal))
+                throw new InvalidDataException("dUnit 必须严格为 μm。不能将微米与毫米混用。");
+            if (!double.IsFinite(values.F) || values.F <= 0)
+                throw new InvalidDataException("f 必须是有限正数（毫米）。");
+            if (!string.Equals(values.FUnit, "mm", StringComparison.Ordinal))
+                throw new InvalidDataException("fUnit 必须严格为 mm。");
+            if (!double.IsFinite(values.K0) || values.K0 <= 0)
+                throw new InvalidDataException("k0 缺失或不是有限正数，模板参数配置未完成。");
+            if (!string.Equals(values.K0Unit, "mm/px", StringComparison.Ordinal))
+                throw new InvalidDataException("k0Unit 必须严格为 mm/px，k0 不能取倒数。");
+            return new ShapeTemplatePackage(model, values.PhysicalWidthMillimeters,
+                values.D, values.F, values.K0);
         }
         catch (JsonException exception)
         {
-            throw new InvalidDataException("parameters.json 格式无效或缺少 physicalWidthMillimeters。", exception);
+            throw new InvalidDataException("parameters.json 格式无效；字段名区分大小写，数值字段必须使用 JSON number。", exception);
         }
     }
 
@@ -81,5 +107,11 @@ internal sealed class ShapeTemplatePackage
     }
 
     private sealed record ShapeTemplateParameters(
-        [property: JsonPropertyName("physicalWidthMillimeters")] double PhysicalWidthMillimeters);
+        [property: JsonPropertyName("physicalWidthMillimeters")] double PhysicalWidthMillimeters,
+        [property: JsonPropertyName("d")] double D,
+        [property: JsonPropertyName("dUnit")] string? DUnit,
+        [property: JsonPropertyName("f")] double F,
+        [property: JsonPropertyName("fUnit")] string? FUnit,
+        [property: JsonPropertyName("k0")] double K0,
+        [property: JsonPropertyName("k0Unit")] string? K0Unit);
 }

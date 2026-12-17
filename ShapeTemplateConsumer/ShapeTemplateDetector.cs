@@ -35,10 +35,19 @@ internal sealed class ShapeTemplateDetector : IDisposable
     {
         ArgumentNullException.ThrowIfNull(package);
         PhysicalWidthMillimeters = package.PhysicalWidthMillimeters;
+        SensorPixelSizeMicrometers = package.SensorPixelSizeMicrometers;
+        FocalLengthMillimeters = package.FocalLengthMillimeters;
+        ReferenceMillimetersPerPixel = package.ReferenceMillimetersPerPixel;
         nativeDetector = ShapeTemplateNative.LoadModel(package.ModelYaml);
     }
 
     public double PhysicalWidthMillimeters { get; }
+
+    public double SensorPixelSizeMicrometers { get; }
+
+    public double FocalLengthMillimeters { get; }
+
+    public double ReferenceMillimetersPerPixel { get; }
 
     public IReadOnlyList<ShapeDetectionResult> Detect(string imagePath, ShapeDetectionOptions? options = null)
     {

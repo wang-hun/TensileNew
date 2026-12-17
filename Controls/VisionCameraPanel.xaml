@@ -49,6 +49,8 @@
           <StackPanel TextBlock.FontSize="24" TextBlock.FontWeight="Bold" TextBlock.Foreground="White">
             <TextBlock x:Name="FirstDiagonalText" LineHeight="32" LineStackingStrategy="BlockLineHeight" />
             <TextBlock x:Name="SecondDiagonalText" LineHeight="32" LineStackingStrategy="BlockLineHeight" />
+            <TextBlock x:Name="FirstDiagonalReference2Text" LineHeight="32" LineStackingStrategy="BlockLineHeight" />
+            <TextBlock x:Name="SecondDiagonalReference2Text" LineHeight="32" LineStackingStrategy="BlockLineHeight" />
             <TextBlock x:Name="GeometryStatusText" FontSize="14" FontWeight="Normal" MaxWidth="260" TextWrapping="Wrap" Visibility="Collapsed" />
           </StackPanel>
         </Border>

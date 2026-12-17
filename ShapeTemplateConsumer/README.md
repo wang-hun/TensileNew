@@ -10,6 +10,9 @@ using ShapeTemplateIntegration;
 IShapeTemplateConsumer consumer = new ShapeTemplateConsumer();
 using var session = consumer.OpenBundled("bolt.dctemplate.zip");
 double knownWidthMm = session.PhysicalWidthMillimeters;
+double sensorPixelSizeMicrometers = session.SensorPixelSizeMicrometers;
+double focalLengthMillimeters = session.FocalLengthMillimeters;
+double referenceMillimetersPerPixel = session.ReferenceMillimetersPerPixel;
 var targets = session.Detect(@"images\frame-001.png");
 Console.WriteLine($"目标数：{targets.Count}");
 foreach (var target in targets)
@@ -20,7 +23,7 @@ foreach (var target in targets)
 
 相机实时识别使用 `IShapeTemplateSession.DetectBgra32(...)`，直接传入 BGRA32 像素缓冲区、宽高和行步长；每帧调用 native `shape_match_bgra32` / `Detector::match()`，不经过 C# 八方向响应图算法、不重新读取模板、不调用 `shape_create()`、不编码图片，也不写临时文件。native matcher 按自身算法为当前帧计算匹配响应；被缓存复用的是已还原的稳定模板特征金字塔。
 
-压缩包仍须只有 `model.yml` 与 `parameters.json`，物理长度不参与识别。模块内 bridge 从 `model.yml` 恢复 DICE line2Dup detector；字段定义以[压缩包格式说明](shape-template-file-format.md)为准。native 闭环回归：`cmake -S .\ShapeTemplateConsumer\native\line2DupBridge -B .\obj\ShapeTemplateNativeBuild -A x64`、`cmake --build .\obj\ShapeTemplateNativeBuild --config Release`、`ctest --test-dir .\obj\ShapeTemplateNativeBuild -C Release --output-on-failure`。
+压缩包仍须只有 `model.yml` 与 `parameters.json`；物理宽度、像元尺寸 `d`、物理焦距 `f` 和参考比例 `k0` 都不参与识别。消费端严格校验 `μm`、`mm`、`mm/px` 单位标记，`k0` 缺失或非正数时拒绝将模板视为已完成配置。模块内 bridge 从 `model.yml` 恢复 DICE line2Dup detector；字段定义以[压缩包格式说明](shape-template-file-format.md)为准。native 闭环回归：`cmake -S .\ShapeTemplateConsumer\native\line2DupBridge -B .\obj\ShapeTemplateNativeBuild -A x64`、`cmake --build .\obj\ShapeTemplateNativeBuild --config Release`、`ctest --test-dir .\obj\ShapeTemplateNativeBuild -C Release --output-on-failure`。
 
 ## 验证记录
 

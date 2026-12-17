@@ -19,6 +19,12 @@ public interface IShapeTemplateSession : IDisposable
 {
     double PhysicalWidthMillimeters { get; }
 
+    double SensorPixelSizeMicrometers { get; }
+
+    double FocalLengthMillimeters { get; }
+
+    double ReferenceMillimetersPerPixel { get; }
+
     IReadOnlyList<ShapeDetectionResult> Detect(string imagePath, ShapeDetectionOptions? options = null);
 
     IReadOnlyList<ShapeDetectionResult> DetectBgra32(byte[] pixels, int width, int height, int stride,
@@ -82,6 +88,12 @@ public sealed class ShapeTemplateConsumer : IShapeTemplateConsumer
     private sealed class ShapeTemplateSession(ShapeTemplateDetector detector) : IShapeTemplateSession
     {
         public double PhysicalWidthMillimeters => detector.PhysicalWidthMillimeters;
+
+        public double SensorPixelSizeMicrometers => detector.SensorPixelSizeMicrometers;
+
+        public double FocalLengthMillimeters => detector.FocalLengthMillimeters;
+
+        public double ReferenceMillimetersPerPixel => detector.ReferenceMillimetersPerPixel;
 
         public IReadOnlyList<ShapeDetectionResult> Detect(string imagePath, ShapeDetectionOptions? options = null) =>
             detector.Detect(imagePath, options);

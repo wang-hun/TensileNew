@@ -258,6 +258,7 @@ public partial class MainWindow : Window
             _viewModel.Setting.VisionCameraAutoSetParameters,
             _viewModel.Setting.VisionCameraExposure,
             _viewModel.Setting.VisionCameraGain,
+            ReadCurrentTensileDisplacement,
             (enabled, exposure, gain) =>
             {
                 _viewModel.Setting.VisionCameraAutoSetParameters = enabled;
@@ -265,6 +266,19 @@ public partial class MainWindow : Window
                 _viewModel.Setting.VisionCameraGain = gain;
                 _viewModel.SaveSettings();
             });
+    }
+
+    private static double? ReadCurrentTensileDisplacement()
+    {
+        string currentValue = RealDistanceVariable.CurrentValue;
+        if ((double.TryParse(currentValue, NumberStyles.Float, CultureInfo.CurrentCulture, out double displacement) ||
+             double.TryParse(currentValue, NumberStyles.Float, CultureInfo.InvariantCulture, out displacement)) &&
+            double.IsFinite(displacement))
+        {
+            return displacement;
+        }
+
+        return null;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
