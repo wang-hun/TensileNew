@@ -5,6 +5,17 @@ using System.Text.Json.Serialization;
 
 namespace ShapeTemplateIntegration;
 
+/// <summary>Export-time recognition settings, independent of model poses and physical parameters.</summary>
+public sealed record ShapeTemplateRecognitionOptions(
+    [property: JsonRequired, JsonPropertyName("minimumAngle")] double MinimumAngle,
+    [property: JsonRequired, JsonPropertyName("maximumAngle")] double MaximumAngle,
+    [property: JsonRequired, JsonPropertyName("angleStep")] double AngleStep,
+    [property: JsonRequired, JsonPropertyName("minimumScale")] double MinimumScale,
+    [property: JsonRequired, JsonPropertyName("maximumScale")] double MaximumScale,
+    [property: JsonRequired, JsonPropertyName("scaleStep")] double ScaleStep,
+    [property: JsonRequired, JsonPropertyName("minimumSimilarity")] double MinimumSimilarity,
+    [property: JsonRequired, JsonPropertyName("duplicateOverlap")] double DuplicateOverlap);
+
 /// <summary>Validated contents of one DICE .dctemplate.zip package.</summary>
 internal sealed class ShapeTemplatePackage
 {
@@ -13,13 +24,15 @@ internal sealed class ShapeTemplatePackage
     private readonly byte[] modelYaml;
 
     private ShapeTemplatePackage(byte[] modelYaml, double physicalWidthMillimeters,
-        double sensorPixelSizeMicrometers, double focalLengthMillimeters, double referenceMillimetersPerPixel)
+        double sensorPixelSizeMicrometers, double focalLengthMillimeters, double referenceMillimetersPerPixel,
+        ShapeTemplateRecognitionOptions? recognitionOptions)
     {
         this.modelYaml = modelYaml;
         PhysicalWidthMillimeters = physicalWidthMillimeters;
         SensorPixelSizeMicrometers = sensorPixelSizeMicrometers;
         FocalLengthMillimeters = focalLengthMillimeters;
         ReferenceMillimetersPerPixel = referenceMillimetersPerPixel;
+        RecognitionOptions = recognitionOptions;
     }
 
     /// <summary>The independently configured horizontal physical width stored in parameters.json.</summary>
@@ -34,22 +47,28 @@ internal sealed class ShapeTemplatePackage
     /// <summary>The reference-plane physical-to-pixel ratio k0, validated as millimeters per pixel.</summary>
     public double ReferenceMillimetersPerPixel { get; }
 
+    /// <summary>Null for legacy two-file packages; no training settings are inferred.</summary>
+    public ShapeTemplateRecognitionOptions? RecognitionOptions { get; }
+
     internal byte[] ModelYaml => modelYaml;
 
-    /// <summary>Reads and validates the fixed model.yml and parameters.json entries.</summary>
+    /// <summary>Reads the model, physical parameters and optional recognition configuration.</summary>
     public static ShapeTemplatePackage Load(string packagePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
 
         using var file = File.OpenRead(packagePath);
         using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: false);
-        if (archive.Entries.Count != 2)
-            throw new InvalidDataException("模板压缩包必须且只能包含 model.yml 与 parameters.json。");
+        if (archive.Entries.Count is not (2 or 3))
+            throw new InvalidDataException("模板压缩包只能包含 model.yml、parameters.json 和可选的 recognition-options.json。");
 
         var modelEntry = FindUniqueEntry(archive, "model.yml");
         var parametersEntry = FindUniqueEntry(archive, "parameters.json");
         byte[] model = ReadBounded(modelEntry, MaximumModelBytes);
         byte[] parameters = ReadBounded(parametersEntry, MaximumParametersBytes);
+        var recognitionOptions = archive.Entries.Count == 3
+            ? ReadRecognitionOptions(FindUniqueEntry(archive, "recognition-options.json"))
+            : null;
 
         try
         {
@@ -70,12 +89,42 @@ internal sealed class ShapeTemplatePackage
             if (!string.Equals(values.K0Unit, "mm/px", StringComparison.Ordinal))
                 throw new InvalidDataException("k0Unit 必须严格为 mm/px，k0 不能取倒数。");
             return new ShapeTemplatePackage(model, values.PhysicalWidthMillimeters,
-                values.D, values.F, values.K0);
+                values.D, values.F, values.K0, recognitionOptions);
         }
         catch (JsonException exception)
         {
             throw new InvalidDataException("parameters.json 格式无效；字段名区分大小写，数值字段必须使用 JSON number。", exception);
         }
+    }
+
+    private static ShapeTemplateRecognitionOptions ReadRecognitionOptions(ZipArchiveEntry entry)
+    {
+        ShapeTemplateRecognitionOptions values;
+        try
+        {
+            values = JsonSerializer.Deserialize<ShapeTemplateRecognitionOptions>(ReadBounded(entry, MaximumParametersBytes))
+                ?? throw new InvalidDataException("recognition-options.json 为空。");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException("recognition-options.json 格式无效；八个字段必须完整、大小写正确且使用 JSON number。", exception);
+        }
+
+        if (!double.IsFinite(values.MinimumAngle) || !double.IsFinite(values.MaximumAngle) ||
+            values.MinimumAngle > values.MaximumAngle)
+            throw new InvalidDataException("recognition-options.json 的角度范围必须为有限数且 minimumAngle ≤ maximumAngle。");
+        if (!double.IsFinite(values.AngleStep) || values.AngleStep <= 0)
+            throw new InvalidDataException("recognition-options.json 的 angleStep 必须是有限正数。");
+        if (!double.IsFinite(values.MinimumScale) || !double.IsFinite(values.MaximumScale) ||
+            values.MinimumScale <= 0 || values.MaximumScale < values.MinimumScale)
+            throw new InvalidDataException("recognition-options.json 的倍率范围必须为有限正数且 minimumScale ≤ maximumScale。");
+        if (!double.IsFinite(values.ScaleStep) || values.ScaleStep <= 0)
+            throw new InvalidDataException("recognition-options.json 的 scaleStep 必须是有限正数。");
+        if (!double.IsFinite(values.MinimumSimilarity) || values.MinimumSimilarity < 0 || values.MinimumSimilarity > 100)
+            throw new InvalidDataException("recognition-options.json 的 minimumSimilarity 必须在 0 到 100 之间。");
+        if (!double.IsFinite(values.DuplicateOverlap) || values.DuplicateOverlap < 0 || values.DuplicateOverlap > 1)
+            throw new InvalidDataException("recognition-options.json 的 duplicateOverlap 必须在 0 到 1 之间。");
+        return values;
     }
 
     private static ZipArchiveEntry FindUniqueEntry(ZipArchive archive, string name)

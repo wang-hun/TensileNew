@@ -6,6 +6,7 @@
 
 - 解析并校验 `.dctemplate.zip` 模板包。
 - 严格校验 `parameters.json` 的物理宽度、`d` / `f` / `k0` 及 `μm` / `mm` / `mm/px` 单位标记，并通过会话接口暴露这些独立业务元数据；参数不参与模型还原或识别。
+- 独立解析并校验 `recognition-options.json` 的八项配置，经会话 `RecognitionOptions` 暴露导出快照；角度/倍率范围及步长不补造模型姿态。最低相似度、去重阈值作为所有检测入口的默认选项，显式检测选项整体覆盖。兼容旧两文件包，快照为 `null`、检测默认值保持 `60` / `0.3`；新配置无效则拒绝加载。
 - 提供 Debug 启动及打包工具共用的原生模板文件选择窗口；所选文件必须在窗口关闭前完成模块校验。
 - 在打开模板包时由模块内 native bridge 用 `line2Dup::Detector::readClass()` 还原已训练模型；识别只调用 native `match()`，不调用 `shape_create()`。
 - 提供唯一的主程序接入契约：`IShapeTemplateConsumer` / `IShapeTemplateSession`。
@@ -23,6 +24,6 @@
 ## 发布依赖
 
 - `OpenCvSharp4` 与 `OpenCvSharp4.runtime.win` 版本必须一致。
-- builder 与 InstallerBuilder 通过链接本目录的包校验/选择源码复用同一实现；两者保持控制台 `Exe`，启用 WPF 仅用于原生文件选择器，入口必须为 STA。
+- builder 与 InstallerBuilder 通过链接本目录的包校验/选择源码复用同一实现（识别配置 DTO 随 `ShapeTemplatePackage.cs` 一同编译）；两者保持控制台 `Exe`，启用 WPF 仅用于原生文件选择器，入口必须为 STA。
 - 主项目构建前先用 CMake/VS x64 构建 `native/line2DupBridge`；主项目在输出目录及发布目录的 `ShapeTemplateNative/` 子目录并列部署 bridge、OpenCV 4.13 runtime 和 app-local MSVC CRT（`concrt140.dll`、`msvcp140.dll`、`vcruntime140.dll`、`vcruntime140_1.dll`）。不得放在发布根目录（builder 要求根 DLL 数量为 0）。
 - 验证 native CTest 的 YAML 还原/匹配闭环及主项目构建；输出目录和发布目录均应确认上述 DLL 存在，builder 输出必须位于仓库外。

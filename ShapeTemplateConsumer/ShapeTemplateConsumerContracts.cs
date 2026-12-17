@@ -25,6 +25,10 @@ public interface IShapeTemplateSession : IDisposable
 
     double ReferenceMillimetersPerPixel { get; }
 
+    /// <summary>Validated export snapshot, or null for legacy packages. Training settings do not create poses.</summary>
+    ShapeTemplateRecognitionOptions? RecognitionOptions { get; }
+
+    /// <summary>Uses package detection thresholds unless an explicit options object is supplied.</summary>
     IReadOnlyList<ShapeDetectionResult> Detect(string imagePath, ShapeDetectionOptions? options = null);
 
     IReadOnlyList<ShapeDetectionResult> DetectBgra32(byte[] pixels, int width, int height, int stride,
@@ -94,6 +98,8 @@ public sealed class ShapeTemplateConsumer : IShapeTemplateConsumer
         public double FocalLengthMillimeters => detector.FocalLengthMillimeters;
 
         public double ReferenceMillimetersPerPixel => detector.ReferenceMillimetersPerPixel;
+
+        public ShapeTemplateRecognitionOptions? RecognitionOptions => detector.RecognitionOptions;
 
         public IReadOnlyList<ShapeDetectionResult> Detect(string imagePath, ShapeDetectionOptions? options = null) =>
             detector.Detect(imagePath, options);

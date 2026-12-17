@@ -924,7 +924,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (!TryGetDiagonals(_detectionResults, out DetectionCenter firstStart, out DetectionCenter firstEnd,
                 out DetectionCenter secondStart, out DetectionCenter secondEnd))
         {
-            ShowGeometryUnavailable("四点重合、共线或存在内点");
+            ShowGeometryUnavailable("非凸四边形：四点重合、共线或存在内点");
             return;
         }
 

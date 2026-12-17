@@ -25,6 +25,7 @@ public sealed record ShapeDetectionResult(
 internal sealed class ShapeTemplateDetector : IDisposable
 {
     private IntPtr nativeDetector;
+    private readonly ShapeDetectionOptions defaultDetectionOptions;
 
     public ShapeTemplateDetector(string packagePath)
         : this(ShapeTemplatePackage.Load(packagePath))
@@ -38,6 +39,10 @@ internal sealed class ShapeTemplateDetector : IDisposable
         SensorPixelSizeMicrometers = package.SensorPixelSizeMicrometers;
         FocalLengthMillimeters = package.FocalLengthMillimeters;
         ReferenceMillimetersPerPixel = package.ReferenceMillimetersPerPixel;
+        RecognitionOptions = package.RecognitionOptions;
+        defaultDetectionOptions = RecognitionOptions is { } recognition
+            ? new ShapeDetectionOptions((float)recognition.MinimumSimilarity, (float)recognition.DuplicateOverlap)
+            : new ShapeDetectionOptions();
         nativeDetector = ShapeTemplateNative.LoadModel(package.ModelYaml);
     }
 
@@ -48,6 +53,8 @@ internal sealed class ShapeTemplateDetector : IDisposable
     public double FocalLengthMillimeters { get; }
 
     public double ReferenceMillimetersPerPixel { get; }
+
+    public ShapeTemplateRecognitionOptions? RecognitionOptions { get; }
 
     public IReadOnlyList<ShapeDetectionResult> Detect(string imagePath, ShapeDetectionOptions? options = null)
     {
@@ -66,7 +73,7 @@ internal sealed class ShapeTemplateDetector : IDisposable
     {
         if (width <= 0 || height <= 0 || stride < checked(width * 3) || pixels.Length < checked(stride * height))
             throw new ArgumentException("BGR 图像缓冲区尺寸或步长无效。", nameof(pixels));
-        options ??= new ShapeDetectionOptions();
+        options ??= defaultDetectionOptions;
         ValidateOptions(options, width, height);
         byte[] bgra = new byte[checked(width * height * 4)];
         for (int y = 0; y < height; y++)
@@ -104,7 +111,7 @@ internal sealed class ShapeTemplateDetector : IDisposable
         int rowBytes = checked(width * 4);
         if (width <= 0 || height <= 0 || stride < rowBytes || pixels.Length < checked(stride * height))
             throw new ArgumentException("BGRA 图像缓冲区尺寸或步长无效。", nameof(pixels));
-        options ??= new ShapeDetectionOptions();
+        options ??= defaultDetectionOptions;
         ValidateOptions(options, width, height);
         return ShapeTemplateNative.MatchBgra32(nativeDetector, pixels, width, height, stride, options);
     }
@@ -113,7 +120,7 @@ internal sealed class ShapeTemplateDetector : IDisposable
     {
         ArgumentNullException.ThrowIfNull(encodedImage);
         if (encodedImage.Length == 0) throw new ArgumentException("编码图像不能为空。", nameof(encodedImage));
-        options ??= new ShapeDetectionOptions();
+        options ??= defaultDetectionOptions;
         ValidateScoreOptions(options);
         return ShapeTemplateNative.MatchEncoded(nativeDetector, encodedImage, options);
     }

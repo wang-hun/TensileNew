@@ -13,6 +13,7 @@ double knownWidthMm = session.PhysicalWidthMillimeters;
 double sensorPixelSizeMicrometers = session.SensorPixelSizeMicrometers;
 double focalLengthMillimeters = session.FocalLengthMillimeters;
 double referenceMillimetersPerPixel = session.ReferenceMillimetersPerPixel;
+ShapeTemplateRecognitionOptions? recognition = session.RecognitionOptions;
 var targets = session.Detect(@"images\frame-001.png");
 Console.WriteLine($"目标数：{targets.Count}");
 foreach (var target in targets)
@@ -23,7 +24,11 @@ foreach (var target in targets)
 
 相机实时识别使用 `IShapeTemplateSession.DetectBgra32(...)`，直接传入 BGRA32 像素缓冲区、宽高和行步长；每帧调用 native `shape_match_bgra32` / `Detector::match()`，不经过 C# 八方向响应图算法、不重新读取模板、不调用 `shape_create()`、不编码图片，也不写临时文件。native matcher 按自身算法为当前帧计算匹配响应；被缓存复用的是已还原的稳定模板特征金字塔。
 
-压缩包仍须只有 `model.yml` 与 `parameters.json`；物理宽度、像元尺寸 `d`、物理焦距 `f` 和参考比例 `k0` 都不参与识别。消费端严格校验 `μm`、`mm`、`mm/px` 单位标记，`k0` 缺失或非正数时拒绝将模板视为已完成配置。模块内 bridge 从 `model.yml` 恢复 DICE line2Dup detector；字段定义以[压缩包格式说明](shape-template-file-format.md)为准。native 闭环回归：`cmake -S .\ShapeTemplateConsumer\native\line2DupBridge -B .\obj\ShapeTemplateNativeBuild -A x64`、`cmake --build .\obj\ShapeTemplateNativeBuild --config Release`、`ctest --test-dir .\obj\ShapeTemplateNativeBuild -C Release --output-on-failure`。
+新压缩包包含根目录中的 `model.yml`、`parameters.json` 和独立的 `recognition-options.json`，也兼容只有前两个文件的旧包；不接受其他条目。物理宽度、像元尺寸 `d`、物理焦距 `f` 和参考比例 `k0` 都不参与识别。消费端严格校验 `μm`、`mm`、`mm/px` 单位标记，`k0` 缺失或非正数时拒绝将模板视为已完成配置。模块内 bridge 从 `model.yml` 恢复 DICE line2Dup detector；字段定义以[压缩包格式说明](shape-template-file-format.md)为准。
+
+会话的 `RecognitionOptions` 暴露导出时的八项配置快照，旧包返回 `null`，不推测历史训练设置。角度/倍率范围及步长仅记录训练配置，实际姿态仍以模型 `poses` 为准，不会重新训练或补造姿态。默认检测将 `minimumSimilarity` 映射到 `MinimumScore`、`duplicateOverlap` 映射到 `MaximumOverlap`；旧包沿用 `60` / `0.3`。文件、BGRA32 内存帧和编码图像检测均使用这一规则；显式传入 `ShapeDetectionOptions` 时使用该对象的全部选项，不与包配置逐字段合并。范围校验及跨引擎语义边界见[识别配置说明](shape-template-recognition-options.md)。
+
+native 闭环回归：`cmake -S .\ShapeTemplateConsumer\native\line2DupBridge -B .\obj\ShapeTemplateNativeBuild -A x64`、`cmake --build .\obj\ShapeTemplateNativeBuild --config Release`、`ctest --test-dir .\obj\ShapeTemplateNativeBuild -C Release --output-on-failure`。
 
 ## 验证记录
 

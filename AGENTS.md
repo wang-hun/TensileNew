@@ -410,6 +410,7 @@ dotnet build .\TensileNeW.csproj
 - 新视觉未包含时系统设置页不显示新视觉开关；包含时显示。二段速仅在新视觉运行时开关打开时可配置和执行。
 - 形状模板消费属于当前分支专属的独立模块，主程序只能通过 `ShapeTemplateConsumer/AGENTS.md` 定义的接口调用。附加调试器启动时，在 PLC 连接前由模块弹出 `.dctemplate.zip` 文件选择窗口并实际加载 native 会话；非调试启动只从 `AppContext.BaseDirectory/ShapeTemplates/` 自动加载唯一模板。native 会话在打开包时用 `readClass()` 还原已训练模型，实时帧以内存传给 `shape_match`，不调用 `shape_create()`。builder/InstallerBuilder 先在控制台询问是否导入，选择 `Y` 后必须弹出原生文件选择窗口，验证固定包结构后放入发布包 `ShapeTemplates/`；取消选择则中止对应打包流程。该模板包与“视觉特供（自研）”分支的标定 JSON 不是同一种文件或流程。line2Dup bridge、匹配版本的 OpenCV 4.13 x64 runtime 和所需 app-local MSVC CRT 位于发布包 `ShapeTemplateNative/` 子目录，不放发布根，以满足根 DLL 零数量约束。
 - 模板包 `parameters.json` 的 `physicalWidthMillimeters`、`d` / `dUnit=μm`、`f` / `fUnit=mm`、`k0` / `k0Unit=mm/px` 是与模型独立的业务元数据，单位标记必须严格校验，缺失或非正的 `k0` 不得推测替代。几何运算保留模板宽度比例路径，并行使用实时拉伸位移 `h`（mm）按 `X = k0 - h × (d / 1000) / f` 计算第二套比例；两条对角线的第二套结果在画布左上角标为 `D1参考值2` / `D2参考值2`。
+- 模板包新增独立 `recognition-options.json`，八项配置由形状模块校验并通过会话 `RecognitionOptions` 暴露；不与物理参数合并。角度/倍率范围及步长仅为训练快照，实际姿态以 `model.yml` 的 `poses` 为准；默认检测使用其中的最低相似度与去重阈值，显式检测选项整体覆盖。兼容旧两文件包（快照为 `null`，检测默认值 `60` / `0.3`）；新配置存在但无效时拒绝加载。字段约定见 `ShapeTemplateConsumer/shape-template-recognition-options.md`。
 - 普通配方格式和普通配方生成逻辑不得修改。二段速是独立的新配方类型，使用 `IsTwoStageSpeed`、`FirstStageParameters` 和 `SecondStageParameters` 保存两套六参数；缺少这些字段的历史 JSON 必须继续按普通配方加载。
 - 二段速入口位于试验参数中“写入配置参数”按钮右侧。保存前显示配方名称及一段速、二段速两组六参数，初始值复制当前配方参数；配方列表用“二段速”气泡标签标识。
 - 二段速确认只能挂在 `DataAqc.DataCollectionEnded` 试验结束事件。必须由用户明确点击“是”后才切换二段速并开始后续试验；拒绝时不得写入二段速、调用压边或调用拉伸。
