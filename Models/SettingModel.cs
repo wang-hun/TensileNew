@@ -16,6 +16,7 @@ namespace TensileNeW.Models
         public const double DefaultVisionCameraExposure = 1000d;
         public const double DefaultVisionCameraGain = 16d;
         public const double DefaultReference2DisplacementCorrectionFactor = 0.6d;
+        public const double DefaultGeometryExpansionPercent = 5d;
         public const string RuntimeDataSaveAlwaysYes = "始终是";
         public const string RuntimeDataSaveAskEveryTime = "每次询问";
         public const string RuntimeDataSaveAlwaysNo = "始终否";
@@ -103,6 +104,7 @@ namespace TensileNeW.Models
         public double VisionCameraExposure { get; set; } = DefaultVisionCameraExposure;
         public double VisionCameraGain { get; set; } = DefaultVisionCameraGain;
         public double Reference2DisplacementCorrectionFactor { get; set; } = DefaultReference2DisplacementCorrectionFactor;
+        public double GeometryExpansionPercent { get; set; } = DefaultGeometryExpansionPercent;
 
         public bool NewVisionProcessingIncluded { get; set; }
 

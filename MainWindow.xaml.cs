@@ -202,7 +202,9 @@ public partial class MainWindow : Window
         _lastPlcConnected = string.Equals(DataAqc.plc.ConnectState, "true", StringComparison.OrdinalIgnoreCase);
         DataAqc.plc.PropertyChanged += Plc_PropertyChanged;
         DataAqc.DataCollectionEnded += OnDataCollectionEnded;
+        DataAqc.DataCollectionStarted += OnDataCollectionStarted;
         DataAqc.ChartCleared += OnTrialDataCleared;
+        VisionCameraPanel.EmergencyStopRequested += VisionCameraPanel_EmergencyStopRequested;
         DataAqc.UiBatchApplied += OnUiBatchApplied;
         Title = GetWindowTitle();
         _loadPlotController = new LoadPlotController(
@@ -232,6 +234,11 @@ public partial class MainWindow : Window
     {
         VisionCameraPanel.SetBrand(brandName);
         VisionCameraPanel.SetTemplateRecognitionSession(_shapeTemplateSession);
+        VisionCameraPanel.SetGeometryExpansionPercent(_viewModel.Setting.GeometryExpansionPercent, expansionPercent =>
+        {
+            _viewModel.Setting.GeometryExpansionPercent = expansionPercent;
+            _viewModel.SaveSettings();
+        });
         if (_visionCameraService is null)
         {
             VisionCameraPanel.SetUnavailable(string.IsNullOrWhiteSpace(_cameraSdkError)
@@ -537,7 +544,9 @@ public partial class MainWindow : Window
         DataAqc.UiBatchApplied -= OnUiBatchApplied;
         DataAqc.plc.PropertyChanged -= Plc_PropertyChanged;
         DataAqc.DataCollectionEnded -= OnDataCollectionEnded;
+        DataAqc.DataCollectionStarted -= OnDataCollectionStarted;
         DataAqc.ChartCleared -= OnTrialDataCleared;
+        VisionCameraPanel.EmergencyStopRequested -= VisionCameraPanel_EmergencyStopRequested;
         _viewModel.SaveSettings();
         MainViewModel.StopConsumers();
         HandleRuntimeDataSaveOnExit();
@@ -1349,6 +1358,7 @@ public partial class MainWindow : Window
     private async void OnTrialDataCleared()
     {
         _dataResetGeneration++;
+        VisionCameraPanel.EndGeometryMeasurementCycle();
         _twoStageConfirmationWindow?.Close();
         TrialDataStore.CancelCaptureContinuation();
         if (_twoStageState != TwoStageTrialState.None)
@@ -2584,6 +2594,17 @@ public partial class MainWindow : Window
         };
         _variableWindow.Closed += (_, _) => _variableWindow = null;
         _variableWindow.Show();
+    }
+
+    // DataCollectionStarted begins this trial's threshold window; OnTrialDataCleared ends it at data reset.
+    private void OnDataCollectionStarted()
+    {
+        Dispatcher.BeginInvoke(new Action(VisionCameraPanel.BeginGeometryMeasurementCycle));
+    }
+
+    private async void VisionCameraPanel_EmergencyStopRequested()
+    {
+        await _viewModel.PulseAsync("停止");
     }
 
     private void SetReference2CorrectionFactor_Click(object sender, RoutedEventArgs e)

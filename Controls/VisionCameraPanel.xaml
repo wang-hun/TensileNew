@@ -47,8 +47,9 @@
         </StackPanel>
         <Border x:Name="GeometryDimensionsPanel" Panel.ZIndex="10" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Padding="10,6" Background="#D2111827" IsHitTestVisible="False" Visibility="Collapsed">
           <StackPanel TextBlock.FontSize="24" TextBlock.FontWeight="Bold" TextBlock.Foreground="White">
-            <TextBlock x:Name="FirstDiagonalText" LineHeight="32" LineStackingStrategy="BlockLineHeight" />
-            <TextBlock x:Name="SecondDiagonalText" LineHeight="32" LineStackingStrategy="BlockLineHeight" />
+            <!-- Reference 1 is still calculated and assigned in code-behind; only these UI text blocks are collapsed. -->
+            <TextBlock x:Name="FirstDiagonalText" LineHeight="32" LineStackingStrategy="BlockLineHeight" Visibility="Collapsed" />
+            <TextBlock x:Name="SecondDiagonalText" LineHeight="32" LineStackingStrategy="BlockLineHeight" Visibility="Collapsed" />
             <TextBlock x:Name="FirstDiagonalReference2Text" LineHeight="32" LineStackingStrategy="BlockLineHeight" />
             <TextBlock x:Name="SecondDiagonalReference2Text" LineHeight="32" LineStackingStrategy="BlockLineHeight" />
             <TextBlock x:Name="GeometryStatusText" FontSize="14" FontWeight="Normal" MaxWidth="260" TextWrapping="Wrap" Visibility="Collapsed" />
@@ -112,11 +113,28 @@
           <CheckBox x:Name="EnableGeometryCalculationCheckBox" Content="启用几何运算" Foreground="{DynamicResource AppMetricNameForegroundBrush}" VerticalAlignment="Center" IsEnabled="False" Checked="GeometryCalculation_Changed" Unchecked="GeometryCalculation_Changed" ToolTip="仅在恰好识别到四个且组成凸四边形时绘制对角线并换算物理长度。" />
           <Button x:Name="ResetImageViewButton" Margin="14,0,0,0" Padding="8,0" Height="24" MinWidth="82" Style="{StaticResource CameraSecondaryButton}" IsEnabled="False" ToolTip="重置为完整适配视图" Click="ResetImageView_Click"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><iconPacks:PackIconMaterial Kind="ImageFilterCenterFocusStrong" Width="15" Height="15" Margin="0,0,5,0" /><TextBlock Text="重置视图" /></StackPanel></Button>
         </StackPanel>
-        <TextBlock x:Name="SaveStatusText" Grid.Row="3" Grid.Column="1" Margin="18,0,0,0" Foreground="{DynamicResource AppMetricNameForegroundBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        <Grid Grid.Row="3" Grid.Column="1" Margin="18,0,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="66" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="66" /><ColumnDefinition Width="10" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+          <Button x:Name="RecordGeometryBaselineButton" Grid.Column="0" Content="基准" Height="24" MinWidth="58" Padding="6,0" Margin="0,0,6,0" Style="{StaticResource CameraSecondaryButton}" IsEnabled="False" Click="RecordGeometryBaseline_Click" ToolTip="记录当前有效的 D1、D2 参考值。请在试验采集开始前设置基准。" />
+          <TextBlock Grid.Column="1" Text="D1" Style="{StaticResource CameraFieldLabel}" Margin="0,0,4,0" />
+          <TextBox x:Name="GeometryBaselineD1TextBox" Grid.Column="2" Text="--" Height="24" IsReadOnly="True" TextAlignment="Center" VerticalContentAlignment="Center" ToolTip="已记录的 D1 基准值（mm）" />
+          <TextBlock Grid.Column="3" Text="D2" Style="{StaticResource CameraFieldLabel}" Margin="6,0,4,0" />
+          <TextBox x:Name="GeometryBaselineD2TextBox" Grid.Column="4" Text="--" Height="24" IsReadOnly="True" TextAlignment="Center" VerticalContentAlignment="Center" ToolTip="已记录的 D2 基准值（mm）" />
+          <TextBlock x:Name="SaveStatusText" Grid.Column="6" Foreground="{DynamicResource AppMetricNameForegroundBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        </Grid>
         <StackPanel Grid.Row="4" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
           <CheckBox x:Name="EnableSearchRegionCheckBox" Content="限制识别区域" Foreground="{DynamicResource AppMetricNameForegroundBrush}" VerticalAlignment="Center" Checked="SearchRegion_Changed" Unchecked="SearchRegion_Changed" ToolTip="启用后只在蓝色矩形内搜索模板；可拖动矩形或边角调整大小。" />
           <Button x:Name="EditSearchRegionButton" Content="编辑区域" Margin="8,0,0,0" Padding="8,0" Height="24" MinWidth="68" Style="{StaticResource CameraSecondaryButton}" Click="EditSearchRegion_Click" ToolTip="在图像上拖动绘制、移动或调整识别区域。" />
           <Button x:Name="FullImageSearchRegionButton" Content="全图" Margin="4,0,0,0" Padding="8,0" Height="24" MinWidth="46" Style="{StaticResource CameraSecondaryButton}" Click="FullImageSearchRegion_Click" ToolTip="清除区域限制，恢复整幅图像搜索。" />
+        </StackPanel>
+        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+          <TextBlock Text="扩大比例" Style="{StaticResource CameraFieldLabel}" Margin="0,0,4,0" />
+          <TextBox x:Name="GeometryExpansionPercentTextBox" Width="46" Height="24" Text="5" TextAlignment="Center" VerticalContentAlignment="Center" LostFocus="GeometryExpansionPercentTextBox_LostFocus" ToolTip="目标值 = 基准值 × (1 + 扩大比例/100)；修改后保存到设置。" />
+          <TextBlock Text="%" Style="{StaticResource CameraFieldLabel}" Margin="4,0,10,0" />
+          <TextBlock Text="目标D1" Style="{StaticResource CameraFieldLabel}" Margin="0,0,4,0" />
+          <TextBox x:Name="GeometryTargetD1TextBox" Width="66" Height="24" Text="--" IsReadOnly="True" TextAlignment="Center" VerticalContentAlignment="Center" ToolTip="D1 基准 × (1 + 扩大比例)（mm）" />
+          <TextBlock Text="目标D2" Style="{StaticResource CameraFieldLabel}" Margin="8,0,4,0" />
+          <TextBox x:Name="GeometryTargetD2TextBox" Width="66" Height="24" Text="--" IsReadOnly="True" TextAlignment="Center" VerticalContentAlignment="Center" ToolTip="D2 基准 × (1 + 扩大比例)（mm）" />
         </StackPanel>
       </Grid>
     </Viewbox>

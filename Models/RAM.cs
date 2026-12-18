@@ -230,6 +230,10 @@ namespace TensileNeW.Models
                 SettingModel.Reference2DisplacementCorrectionFactor =
                     SettingModel.DefaultReference2DisplacementCorrectionFactor;
             }
+            if (!double.IsFinite(SettingModel.GeometryExpansionPercent) || SettingModel.GeometryExpansionPercent < 0)
+            {
+                SettingModel.GeometryExpansionPercent = SettingModel.DefaultGeometryExpansionPercent;
+            }
             SettingModel.AnnotationName ??= string.Empty;
             SettingModel.AnnotationContent ??= string.Empty;
             SettingModel.VisionDeviceIp ??= "127.0.0.1";

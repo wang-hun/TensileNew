@@ -63,6 +63,16 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private string? _connectedDeviceId;
     private Func<double?>? _currentTensileDisplacementProvider;
     private double _reference2DisplacementCorrectionFactor = DefaultReference2DisplacementCorrectionFactor;
+    private Action<double>? _saveGeometryExpansionPercent;
+    private double _geometryExpansionPercent = SettingModel.DefaultGeometryExpansionPercent;
+    private double? _currentReference2D1;
+    private double? _currentReference2D2;
+    private double? _baselineReference2D1;
+    private double? _baselineReference2D2;
+    private bool _measurementCycleActive;
+    private bool _reference2D1ReachedTarget;
+    private bool _reference2D2ReachedTarget;
+    private bool _stopRequestedForMeasurementCycle;
     private readonly ScaleTransform _imageScale = new(1, 1);
     private readonly TranslateTransform _imageTranslation = new();
     private Rect? _searchRegion;
@@ -76,6 +86,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private Point _dragStartTranslation;
     private bool _isDraggingImage;
     private VisionCameraPreferences _preferences = new(string.Empty, string.Empty, string.Empty);
+
+    public event Action? EmergencyStopRequested;
 
     public VisionCameraPanel()
     {
@@ -134,6 +146,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _saveParameterSettings = saveParameterSettings;
         ExposureTextBox.Text = _automaticExposure.ToString("0.###", CultureInfo.InvariantCulture);
         GainTextBox.Text = _automaticGain.ToString("0.###", CultureInfo.InvariantCulture);
+        UpdateGeometryBaselineAndTargetDisplays();
         AutoSetParametersCheckBox.IsChecked = _autoSetParameters;
         _parameterSettingsInitialized = true;
         SavePathTextBox.Text = string.IsNullOrWhiteSpace(preferences.SavePath)
@@ -152,6 +165,109 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (!double.IsFinite(correctionFactor) || correctionFactor < 0) return;
         _reference2DisplacementCorrectionFactor = correctionFactor;
         RenderDetectionOverlay(CameraImageCanvas.Width, CameraImageCanvas.Height);
+    }
+
+    public void SetGeometryExpansionPercent(double expansionPercent, Action<double> saveExpansionPercent)
+    {
+        _geometryExpansionPercent = double.IsFinite(expansionPercent) && expansionPercent >= 0
+            ? expansionPercent
+            : SettingModel.DefaultGeometryExpansionPercent;
+        _saveGeometryExpansionPercent = saveExpansionPercent;
+        GeometryExpansionPercentTextBox.Text = _geometryExpansionPercent.ToString("0.##", CultureInfo.InvariantCulture);
+        UpdateGeometryBaselineAndTargetDisplays();
+    }
+
+    // A measurement cycle starts with PLC data collection and remains active until the existing data-reset event.
+    public void BeginGeometryMeasurementCycle()
+    {
+        if (!_measurementCycleActive)
+        {
+            _reference2D1ReachedTarget = false;
+            _reference2D2ReachedTarget = false;
+            _stopRequestedForMeasurementCycle = false;
+        }
+        _measurementCycleActive = true;
+        UpdateGeometryBaselineAndTargetDisplays();
+    }
+
+    public void EndGeometryMeasurementCycle()
+    {
+        _measurementCycleActive = false;
+        _reference2D1ReachedTarget = false;
+        _reference2D2ReachedTarget = false;
+        _stopRequestedForMeasurementCycle = false;
+        UpdateGeometryBaselineAndTargetDisplays();
+    }
+
+    private void RecordGeometryBaseline_Click(object sender, RoutedEventArgs e)
+    {
+        if (_measurementCycleActive || _currentReference2D1 is not { } d1 || _currentReference2D2 is not { } d2)
+        {
+            return;
+        }
+
+        _baselineReference2D1 = d1;
+        _baselineReference2D2 = d2;
+        _reference2D1ReachedTarget = false;
+        _reference2D2ReachedTarget = false;
+        UpdateGeometryBaselineAndTargetDisplays();
+    }
+
+    private void GeometryExpansionPercentTextBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        string valueText = GeometryExpansionPercentTextBox.Text.Trim();
+        bool parsed = double.TryParse(valueText, NumberStyles.Float, CultureInfo.CurrentCulture, out double value) ||
+                      double.TryParse(valueText, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        if (!parsed || !double.IsFinite(value) || value < 0)
+        {
+            GeometryExpansionPercentTextBox.Text = _geometryExpansionPercent.ToString("0.##", CultureInfo.InvariantCulture);
+            return;
+        }
+
+        _geometryExpansionPercent = value;
+        GeometryExpansionPercentTextBox.Text = value.ToString("0.##", CultureInfo.InvariantCulture);
+        UpdateGeometryBaselineAndTargetDisplays();
+        _saveGeometryExpansionPercent?.Invoke(value);
+    }
+
+    private void UpdateGeometryBaselineAndTargetDisplays()
+    {
+        GeometryBaselineD1TextBox.Text = _baselineReference2D1?.ToString("F2", CultureInfo.CurrentCulture) ?? "--";
+        GeometryBaselineD2TextBox.Text = _baselineReference2D2?.ToString("F2", CultureInfo.CurrentCulture) ?? "--";
+        GeometryTargetD1TextBox.Text = GetGeometryTarget(_baselineReference2D1)?.ToString("F2", CultureInfo.CurrentCulture) ?? "--";
+        GeometryTargetD2TextBox.Text = GetGeometryTarget(_baselineReference2D2)?.ToString("F2", CultureInfo.CurrentCulture) ?? "--";
+        RecordGeometryBaselineButton.IsEnabled = !_measurementCycleActive && _currentReference2D1.HasValue && _currentReference2D2.HasValue;
+    }
+
+    private double? GetGeometryTarget(double? baseline)
+    {
+        if (baseline is not { } value) return null;
+        double target = value * (1 + _geometryExpansionPercent / 100);
+        return double.IsFinite(target) ? target : null;
+    }
+
+    private void UpdateCurrentReference2Measurements(double? d1, double? d2)
+    {
+        _currentReference2D1 = d1 is { } first && double.IsFinite(first) ? first : null;
+        _currentReference2D2 = d2 is { } second && double.IsFinite(second) ? second : null;
+        UpdateGeometryBaselineAndTargetDisplays();
+
+        if (!_measurementCycleActive || _stopRequestedForMeasurementCycle) return;
+        if (GetGeometryTarget(_baselineReference2D1) is { } targetD1 && _currentReference2D1 is { } currentD1 && currentD1 >= targetD1)
+        {
+            _reference2D1ReachedTarget = true;
+        }
+        if (GetGeometryTarget(_baselineReference2D2) is { } targetD2 && _currentReference2D2 is { } currentD2 && currentD2 >= targetD2)
+        {
+            _reference2D2ReachedTarget = true;
+        }
+
+        // Both dimensions must have crossed their targets at least once in this data-collection-to-reset cycle.
+        if (_reference2D1ReachedTarget && _reference2D2ReachedTarget)
+        {
+            _stopRequestedForMeasurementCycle = true;
+            EmergencyStopRequested?.Invoke();
+        }
     }
 
     public void SetTemplateRecognitionSession(IShapeTemplateSession? session)
@@ -1231,18 +1347,23 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
         double firstPixelLength = DrawDiagonal(firstStart, firstEnd, imageWidth, imageHeight);
         double secondPixelLength = DrawDiagonal(secondStart, secondEnd, imageWidth, imageHeight);
+        // Keep Reference 1 calculations and assignments intact; the corresponding XAML text blocks are UI-hidden only.
         FirstDiagonalText.Text = FormatDiagonal("D1", firstPixelLength, millimetersPerPixel);
         SecondDiagonalText.Text = FormatDiagonal("D2", secondPixelLength, millimetersPerPixel);
         if (TryGetLiftAdjustedMillimetersPerPixel(out double liftAdjustedMillimetersPerPixel, out string unavailableReason))
         {
-            FirstDiagonalReference2Text.Text = FormatReference2("D1", firstPixelLength, liftAdjustedMillimetersPerPixel);
-            SecondDiagonalReference2Text.Text = FormatReference2("D2", secondPixelLength, liftAdjustedMillimetersPerPixel);
+            double reference2D1 = firstPixelLength * liftAdjustedMillimetersPerPixel;
+            double reference2D2 = secondPixelLength * liftAdjustedMillimetersPerPixel;
+            FirstDiagonalReference2Text.Text = FormatReference2("D1", reference2D1);
+            SecondDiagonalReference2Text.Text = FormatReference2("D2", reference2D2);
+            UpdateCurrentReference2Measurements(reference2D1, reference2D2);
             GeometryStatusText.Visibility = Visibility.Collapsed;
         }
         else
         {
-            FirstDiagonalReference2Text.Text = "D1参考值2：--";
-            SecondDiagonalReference2Text.Text = "D2参考值2：--";
+            FirstDiagonalReference2Text.Text = "D1：--";
+            SecondDiagonalReference2Text.Text = "D2：--";
+            UpdateCurrentReference2Measurements(null, null);
             GeometryStatusText.Text = unavailableReason;
             GeometryStatusText.Visibility = Visibility.Visible;
         }
@@ -1253,8 +1374,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         FirstDiagonalText.Text = "D1: --";
         SecondDiagonalText.Text = "D2: --";
-        FirstDiagonalReference2Text.Text = "D1参考值2：--";
-        SecondDiagonalReference2Text.Text = "D2参考值2：--";
+        FirstDiagonalReference2Text.Text = "D1：--";
+        SecondDiagonalReference2Text.Text = "D2：--";
+        UpdateCurrentReference2Measurements(null, null);
         GeometryStatusText.Text = reason;
         GeometryStatusText.Visibility = Visibility.Visible;
         GeometryDimensionsPanel.Visibility = Visibility.Visible;
@@ -1384,8 +1506,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             ? $"{name}: {pixelLength * millimetersPerPixel:F2} mm"
             : $"{name}: 标定不可用";
 
-    private static string FormatReference2(string name, double pixelLength, double millimetersPerPixel) =>
-        $"{name}参考值2：{pixelLength * millimetersPerPixel:F2} mm";
+    private static string FormatReference2(string name, double measurementMillimeters) =>
+        $"{name}：{measurementMillimeters:F2} mm";
 
     private bool TryGetLiftAdjustedMillimetersPerPixel(out double millimetersPerPixel, out string unavailableReason)
     {
