@@ -22,6 +22,10 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private const double MaximumImageZoom = 16;
     private const double ImageZoomStep = 1.15;
     private const double MinimumPreviewHeight = 180;
+    private const double DefaultReference2DisplacementCorrectionFactor =
+        SettingModel.DefaultReference2DisplacementCorrectionFactor;
+    // 仅用于临时对照测试；默认关闭，正常计算读取实时拉伸位移并乘以 α。
+    private const bool UseZeroHeightForReference2Test = false;
     private const int RecognitionIdle = 0;
     private const int RecognitionFrameRequested = 1;
     private const int RecognitionFrameClaimed = 2;
@@ -58,11 +62,13 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private bool _isConnecting;
     private string? _connectedDeviceId;
     private Func<double?>? _currentTensileDisplacementProvider;
+    private double _reference2DisplacementCorrectionFactor = DefaultReference2DisplacementCorrectionFactor;
     private readonly ScaleTransform _imageScale = new(1, 1);
     private readonly TranslateTransform _imageTranslation = new();
     private Rect? _searchRegion;
     private SearchRegionEditor? _searchRegionEditor;
     private bool _isEditingSearchRegion;
+    private readonly ShapeCircleMeasurement?[] _lastCircleByRegion = new ShapeCircleMeasurement?[4];
     private double _fitScale = 1;
     private double _userZoom = 1;
     private bool _imageViewAdjusted;
@@ -110,11 +116,15 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     public void Configure(IVisionCameraService service, VisionCameraPreferences preferences, Action<VisionCameraPreferences> savePreferences,
         bool autoSetParameters, double exposure, double gain, Func<double?> currentTensileDisplacementProvider,
-        Action<bool, double, double> saveParameterSettings)
+        double reference2DisplacementCorrectionFactor, Action<bool, double, double> saveParameterSettings)
     {
         _service = service;
         _currentTensileDisplacementProvider = currentTensileDisplacementProvider
             ?? throw new ArgumentNullException(nameof(currentTensileDisplacementProvider));
+        _reference2DisplacementCorrectionFactor = double.IsFinite(reference2DisplacementCorrectionFactor) &&
+            reference2DisplacementCorrectionFactor >= 0
+                ? reference2DisplacementCorrectionFactor
+                : DefaultReference2DisplacementCorrectionFactor;
         EnableTemplateRecognitionCheckBox.IsEnabled = _templateRecognitionSession is not null;
         _preferences = preferences;
         _savePreferences = savePreferences;
@@ -135,6 +145,13 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         IntervalTextBox.Text = intervalSeconds.ToString("0.################", CultureInfo.InvariantCulture);
         _service.FrameArrived += Service_FrameArrived;
         _service.CaptureFailed += Service_CaptureFailed;
+    }
+
+    public void SetReference2DisplacementCorrectionFactor(double correctionFactor)
+    {
+        if (!double.IsFinite(correctionFactor) || correctionFactor < 0) return;
+        _reference2DisplacementCorrectionFactor = correctionFactor;
+        RenderDetectionOverlay(CameraImageCanvas.Width, CameraImageCanvas.Height);
     }
 
     public void SetTemplateRecognitionSession(IShapeTemplateSession? session)
@@ -729,6 +746,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                         {
                             _searchRegion = null;
                             _searchRegionEditor = null;
+                            Array.Clear(_lastCircleByRegion);
                             CameraImageCanvas.Width = image.PixelWidth;
                             CameraImageCanvas.Height = image.PixelHeight;
                             CameraImage.Width = image.PixelWidth;
@@ -849,6 +867,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             _searchRegionEditor.Update(ViewportToImage(e.GetPosition(CameraViewport)));
             _searchRegion = _searchRegionEditor.ToImageRectangle();
             _searchRegionEditor = null;
+            Array.Clear(_lastCircleByRegion);
             CameraViewport.ReleaseMouseCapture();
             CameraViewport.Cursor = Cursors.Arrow;
             RenderDetectionOverlay(source.PixelWidth, source.PixelHeight);
@@ -904,6 +923,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (EnableSearchRegionCheckBox.IsChecked != true)
         {
             _isEditingSearchRegion = false;
+            Array.Clear(_lastCircleByRegion);
             EditSearchRegionButton.Content = "编辑区域";
             CameraViewport.Cursor = Cursors.Arrow;
         }
@@ -936,6 +956,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _searchRegion = null;
         _searchRegionEditor = null;
         _isEditingSearchRegion = false;
+        Array.Clear(_lastCircleByRegion);
         EnableSearchRegionCheckBox.IsChecked = false;
         EditSearchRegionButton.Content = "编辑区域";
         CameraViewport.Cursor = Cursors.Arrow;
@@ -943,8 +964,10 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
     }
 
-    private void GeometryCalculation_Changed(object sender, RoutedEventArgs e) =>
+    private void GeometryCalculation_Changed(object sender, RoutedEventArgs e)
+    {
         RenderDetectionOverlay(CameraImageCanvas.Width, CameraImageCanvas.Height);
+    }
 
     private void RecognitionIntervalTextBox_PreviewTextInput(object sender, TextCompositionEventArgs e) =>
         e.Handled = e.Text.Any(character => !char.IsDigit(character));
@@ -1027,6 +1050,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             }
 
             _detectionResults = results;
+            UpdateLastRegionCircles(results);
             RenderDetectionOverlay(frame.Width, frame.Height);
             SetStatus($"模板与圆识别完成：{elapsed.TotalMilliseconds:F0} ms");
         }
@@ -1065,6 +1089,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         GeometryDimensionsPanel.Visibility = Visibility.Collapsed;
         if (imageWidth <= 0 || imageHeight <= 0) return;
 
+        Rect? searchRegion = _searchRegionEditor?.Preview ?? _searchRegion;
+        bool showSearchRegion = searchRegion is Rect &&
+            (EnableSearchRegionCheckBox.IsChecked == true || _isEditingSearchRegion);
         foreach (ShapeDetectionResult result in _detectionResults)
         {
             var rectangle = new ShapeRectangle
@@ -1079,26 +1106,11 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             Canvas.SetTop(rectangle, result.Y);
             DetectionOverlayCanvas.Children.Add(rectangle);
 
-            if (result.Circle is not { } circle) continue;
-            var circleOutline = new ShapeEllipse
-            {
-                Width = circle.DiameterPixels,
-                Height = circle.DiameterPixels,
-                Stroke = Brushes.White,
-                StrokeThickness = Math.Max(2, Math.Min(imageWidth, imageHeight) / 600),
-                Fill = Brushes.Transparent
-            };
-            Canvas.SetLeft(circleOutline, circle.CenterX - circle.DiameterPixels / 2.0);
-            Canvas.SetTop(circleOutline, circle.CenterY - circle.DiameterPixels / 2.0);
-            DetectionOverlayCanvas.Children.Add(circleOutline);
-
-            var center = new ShapeEllipse { Width = 10, Height = 10, Fill = Brushes.Yellow, Stroke = Brushes.Black, StrokeThickness = 1 };
-            Canvas.SetLeft(center, circle.CenterX - center.Width / 2.0);
-            Canvas.SetTop(center, circle.CenterY - center.Height / 2.0);
-            DetectionOverlayCanvas.Children.Add(center);
+            if (result.Circle is { } circle) DrawCircleOverlay(circle, false, imageWidth, imageHeight);
         }
 
-        Rect? searchRegion = _searchRegionEditor?.Preview ?? _searchRegion;
+        if (showSearchRegion) DrawOutsideMask(searchRegion!.Value, imageWidth, imageHeight);
+
         if (searchRegion is Rect selected && (EnableSearchRegionCheckBox.IsChecked == true || _isEditingSearchRegion))
         {
             double scale = Math.Max(_imageScale.ScaleX, 0.001);
@@ -1115,6 +1127,10 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             Canvas.SetLeft(outline, selected.X);
             Canvas.SetTop(outline, selected.Y);
             DetectionOverlayCanvas.Children.Add(outline);
+
+            AddMaskDiagonal(selected.Left, selected.Top, selected.Right, selected.Bottom, scale);
+            AddMaskDiagonal(selected.Right, selected.Top, selected.Left, selected.Bottom, scale);
+
             if (_isEditingSearchRegion)
             {
                 foreach (Point point in new[]
@@ -1135,15 +1151,64 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
 
         if (EnableGeometryCalculationCheckBox.IsChecked != true) return;
-        ShapeDetectionResult[] circleResults = _detectionResults
-            .Where(result => result.Circle is not null)
-            .ToArray();
-        if (circleResults.Length != 4)
+
+        ShapeCircleMeasurement[] circles;
+        if (EnableSearchRegionCheckBox.IsChecked == true && _searchRegion is Rect activeRegion)
         {
-            ShowGeometryUnavailable($"需识别四个黑圆，当前 {circleResults.Length} 个");
-            return;
+            var currentByRegion = new List<ShapeCircleMeasurement>[4]
+            {
+                new(), new(), new(), new()
+            };
+            foreach (ShapeDetectionResult result in _detectionResults)
+            {
+                if (result.Circle is not { } circle) continue;
+                int regionIndex = GetMaskRegion(activeRegion,
+                    result.X + result.Width / 2.0, result.Y + result.Height / 2.0);
+                if (regionIndex < 0)
+                {
+                    ShowGeometryUnavailable("黑圆目标位于遮罩对角线边界，无法唯一归属区域");
+                    return;
+                }
+                currentByRegion[regionIndex].Add(circle);
+            }
+
+            circles = new ShapeCircleMeasurement[4];
+            for (int i = 0; i < currentByRegion.Length; i++)
+            {
+                if (currentByRegion[i].Count > 1)
+                {
+                    ShowGeometryUnavailable($"遮罩区域 {i + 1} 识别到多个黑圆");
+                    return;
+                }
+                if (currentByRegion[i].Count == 1)
+                {
+                    circles[i] = currentByRegion[i][0];
+                    continue;
+                }
+                if (_lastCircleByRegion[i] is { } previous)
+                {
+                    circles[i] = previous;
+                    DrawCircleOverlay(previous, true, imageWidth, imageHeight);
+                    continue;
+                }
+                ShowGeometryUnavailable($"遮罩区域 {i + 1} 尚无可沿用的黑圆");
+                return;
+            }
         }
-        if (!TryGetDiagonals(circleResults, out DetectionCenter firstStart, out DetectionCenter firstEnd,
+        else
+        {
+            circles = _detectionResults
+                .Where(result => result.Circle is not null)
+                .Select(result => result.Circle!)
+                .ToArray();
+            if (circles.Length != 4)
+            {
+                ShowGeometryUnavailable($"需识别四个黑圆，当前 {circles.Length} 个");
+                return;
+            }
+        }
+
+        if (!TryGetDiagonals(circles, out DetectionCenter firstStart, out DetectionCenter firstEnd,
                 out DetectionCenter secondStart, out DetectionCenter secondEnd))
         {
             ShowGeometryUnavailable("非凸四边形：四点重合、共线或存在内点");
@@ -1154,9 +1219,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         double millimetersPerPixel = 0;
         if (double.IsFinite(physicalWidthMillimeters) && physicalWidthMillimeters > 0)
         {
-            foreach (ShapeDetectionResult result in circleResults)
+            foreach (ShapeCircleMeasurement circle in circles)
             {
-                if (result.Circle is not { DiameterPixels: > 0 } circle)
+                if (circle.DiameterPixels <= 0 || !double.IsFinite(circle.DiameterPixels))
                 {
                     millimetersPerPixel = 0;
                     break;
@@ -1195,6 +1260,105 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         GeometryDimensionsPanel.Visibility = Visibility.Visible;
     }
 
+    private void DrawOutsideMask(Rect region, double imageWidth, double imageHeight)
+    {
+        var dimBrush = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0));
+        AddDimRectangle(0, 0, imageWidth, region.Top, dimBrush);
+        AddDimRectangle(0, region.Bottom, imageWidth, imageHeight - region.Bottom, dimBrush);
+        AddDimRectangle(0, region.Top, region.Left, region.Height, dimBrush);
+        AddDimRectangle(region.Right, region.Top, imageWidth - region.Right, region.Height, dimBrush);
+    }
+
+    private void AddDimRectangle(double left, double top, double width, double height, Brush brush)
+    {
+        if (width <= 0 || height <= 0) return;
+        var dim = new ShapeRectangle { Width = width, Height = height, Fill = brush, StrokeThickness = 0 };
+        Canvas.SetLeft(dim, left);
+        Canvas.SetTop(dim, top);
+        DetectionOverlayCanvas.Children.Add(dim);
+    }
+
+    private void AddMaskDiagonal(double x1, double y1, double x2, double y2, double scale)
+    {
+        var line = new ShapeLine
+        {
+            X1 = x1,
+            Y1 = y1,
+            X2 = x2,
+            Y2 = y2,
+            Stroke = Brushes.DeepSkyBlue,
+            StrokeThickness = 1.5 / scale,
+            StrokeDashArray = new DoubleCollection { 5 / scale, 3 / scale },
+            IsHitTestVisible = false
+        };
+        DetectionOverlayCanvas.Children.Add(line);
+    }
+
+    private void DrawCircleOverlay(ShapeCircleMeasurement circle, bool reused, double imageWidth, double imageHeight)
+    {
+        var circleOutline = new ShapeEllipse
+        {
+            Width = circle.DiameterPixels,
+            Height = circle.DiameterPixels,
+            Stroke = reused ? Brushes.Orange : Brushes.White,
+            StrokeThickness = Math.Max(2, Math.Min(imageWidth, imageHeight) / 600),
+            StrokeDashArray = reused ? new DoubleCollection { 5, 3 } : null,
+            Fill = Brushes.Transparent
+        };
+        Canvas.SetLeft(circleOutline, circle.CenterX - circle.DiameterPixels / 2.0);
+        Canvas.SetTop(circleOutline, circle.CenterY - circle.DiameterPixels / 2.0);
+        DetectionOverlayCanvas.Children.Add(circleOutline);
+
+        var center = new ShapeEllipse
+        {
+            Width = 10,
+            Height = 10,
+            Fill = reused ? Brushes.Orange : Brushes.Yellow,
+            Stroke = Brushes.Black,
+            StrokeThickness = 1
+        };
+        Canvas.SetLeft(center, circle.CenterX - center.Width / 2.0);
+        Canvas.SetTop(center, circle.CenterY - center.Height / 2.0);
+        DetectionOverlayCanvas.Children.Add(center);
+    }
+
+    private void UpdateLastRegionCircles(IReadOnlyList<ShapeDetectionResult> results)
+    {
+        if (EnableSearchRegionCheckBox.IsChecked != true || _searchRegion is not Rect region) return;
+        var counts = new int[4];
+        var candidates = new ShapeCircleMeasurement?[4];
+        foreach (ShapeDetectionResult result in results)
+        {
+            if (result.Circle is not { } circle) continue;
+            int index = GetMaskRegion(region, result.X + result.Width / 2.0, result.Y + result.Height / 2.0);
+            if (index < 0) continue;
+            counts[index]++;
+            candidates[index] = circle;
+        }
+        for (int i = 0; i < counts.Length; i++)
+        {
+            if (counts[i] == 1) _lastCircleByRegion[i] = candidates[i];
+        }
+    }
+
+    private static int GetMaskRegion(Rect region, double x, double y)
+    {
+        if (region.Width <= 0 || region.Height <= 0 || !double.IsFinite(x) || !double.IsFinite(y) ||
+            x < region.Left || x > region.Right || y < region.Top || y > region.Bottom)
+            return -1;
+
+        double normalizedX = (x - region.Left) / region.Width;
+        double normalizedY = (y - region.Top) / region.Height;
+        double firstDiagonalSide = normalizedY - normalizedX;
+        double secondDiagonalSide = normalizedY - (1 - normalizedX);
+        const double boundaryTolerance = 1e-9;
+        if (firstDiagonalSide < -boundaryTolerance && secondDiagonalSide < -boundaryTolerance) return 0;
+        if (firstDiagonalSide > boundaryTolerance && secondDiagonalSide > boundaryTolerance) return 1;
+        if (normalizedX < 0.5 - boundaryTolerance) return 2;
+        if (normalizedX > 0.5 + boundaryTolerance) return 3;
+        return -1;
+    }
+
     private double DrawDiagonal(DetectionCenter start, DetectionCenter end, double imageWidth, double imageHeight)
     {
         var line = new ShapeLine
@@ -1228,19 +1392,29 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         millimetersPerPixel = 0;
         unavailableReason = string.Empty;
         IShapeTemplateSession? session = _templateRecognitionSession;
-        double? liftDisplacementMillimeters = _currentTensileDisplacementProvider?.Invoke();
         if (session is null)
         {
             unavailableReason = "参考值2不可用：未加载模板参数";
             return false;
         }
-        if (liftDisplacementMillimeters is not { } h || !double.IsFinite(h))
-        {
-            unavailableReason = "参考值2不可用：实时拉伸位移无效";
-            return false;
-        }
 
-        // d 在包内以 μm（即 μm/px）保存；除以 1000 转成 mm/px 后再代入 X = k0 - h*d/f。
+        double h;
+        if (UseZeroHeightForReference2Test)
+        {
+            h = 0;
+        }
+        else
+        {
+            double? liftDisplacementMillimeters = _currentTensileDisplacementProvider?.Invoke();
+            if (liftDisplacementMillimeters is not { } liveH || !double.IsFinite(liveH))
+            {
+                unavailableReason = "参考值2不可用：实时拉伸位移无效";
+                return false;
+            }
+            // 正常模式下，调试界面设置的 α 修正实时拉伸位移：h = 实时位移 × α。
+            h = liveH * _reference2DisplacementCorrectionFactor;
+        }
+        // d 在包内以 μm（即 μm/px）保存；除以 1000 转成 mm/px 后代入 X = k0 - h*d/f。
         double sensorPixelSizeMillimeters = session.SensorPixelSizeMicrometers / 1000d;
         millimetersPerPixel = session.ReferenceMillimetersPerPixel
             - h * sensorPixelSizeMillimeters / session.FocalLengthMillimeters;
@@ -1254,17 +1428,17 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         return true;
     }
 
-    private static bool TryGetDiagonals(IReadOnlyList<ShapeDetectionResult> results,
+    private static bool TryGetDiagonals(IReadOnlyList<ShapeCircleMeasurement> circles,
         out DetectionCenter firstStart, out DetectionCenter firstEnd,
         out DetectionCenter secondStart, out DetectionCenter secondEnd)
     {
         firstStart = firstEnd = secondStart = secondEnd = default;
-        if (results.Count != 4) return false;
+        if (circles.Count != 4) return false;
         Span<DetectionCenter> points = stackalloc DetectionCenter[4];
         for (int i = 0; i < points.Length; i++)
         {
-            ShapeDetectionResult result = results[i];
-            if (result.Circle is not { } circle) return false;
+            ShapeCircleMeasurement circle = circles[i];
+            if (!double.IsFinite(circle.CenterX) || !double.IsFinite(circle.CenterY)) return false;
             points[i] = new DetectionCenter(circle.CenterX, circle.CenterY);
             // 保持 D1 从最左（同 X 时最上）的点出发，避免识别结果排序变化导致 D1/D2 对调。
             if (i > 0 && (points[i].X < points[0].X ||

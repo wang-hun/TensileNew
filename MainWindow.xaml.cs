@@ -259,6 +259,7 @@ public partial class MainWindow : Window
             _viewModel.Setting.VisionCameraExposure,
             _viewModel.Setting.VisionCameraGain,
             ReadCurrentTensileDisplacement,
+            _viewModel.Setting.Reference2DisplacementCorrectionFactor,
             (enabled, exposure, gain) =>
             {
                 _viewModel.Setting.VisionCameraAutoSetParameters = enabled;
@@ -2583,6 +2584,19 @@ public partial class MainWindow : Window
         };
         _variableWindow.Closed += (_, _) => _variableWindow = null;
         _variableWindow.Show();
+    }
+
+    private void SetReference2CorrectionFactor_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Reference2CorrectionFactorWindow(_viewModel.Setting.Reference2DisplacementCorrectionFactor)
+        {
+            Owner = this
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        _viewModel.Setting.Reference2DisplacementCorrectionFactor = dialog.CorrectionFactor;
+        VisionCameraPanel.SetReference2DisplacementCorrectionFactor(dialog.CorrectionFactor);
+        _viewModel.SaveSettings();
     }
 
 

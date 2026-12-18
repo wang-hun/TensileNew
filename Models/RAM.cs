@@ -224,6 +224,12 @@ namespace TensileNeW.Models
             {
                 SettingModel.VisionCameraGain = SettingModel.DefaultVisionCameraGain;
             }
+            if (!double.IsFinite(SettingModel.Reference2DisplacementCorrectionFactor) ||
+                SettingModel.Reference2DisplacementCorrectionFactor < 0)
+            {
+                SettingModel.Reference2DisplacementCorrectionFactor =
+                    SettingModel.DefaultReference2DisplacementCorrectionFactor;
+            }
             SettingModel.AnnotationName ??= string.Empty;
             SettingModel.AnnotationContent ??= string.Empty;
             SettingModel.VisionDeviceIp ??= "127.0.0.1";

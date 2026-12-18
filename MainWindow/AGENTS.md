@@ -7,7 +7,7 @@
 | 流程 | 文件 | 类 / 函数 | 依赖与边界 |
 |---|---|---|---|
 | 窗口装配、启动、关闭 | `../MainWindow.xaml.cs` | `MainWindow()`、`Window_Loaded()`、`Window_Closing()`、`RunShutdownCleanup()` | 窗口协调入口；启动前置检查在 `../App.xaml.cs` 的 `Application_Startup()` |
-| 形状模板消费接口 | `../ShapeTemplateConsumer/` | `IShapeTemplateConsumer`、`IShapeTemplateSession` | 启动选择/加载由 `App.Application_Startup()` 调用模块接口，主窗口只持有接口及会话并在关闭时释放；工业相机面板在识别周期到达后向 SDK 请求一张原始 MONO8 快照并调用 `DetectGray8`；上次任务未完成时跳过当前周期，不取消、不缓存、不排队，完成后下周期取新快照；模板框四向各扩 10 px 后并行复用 DICE EDCircles 的黑圆识别属于模块内部，面板只消费 `ShapeDetectionResult.Circle`，忽略无圆的模板结果，仅在有效圆恰好四个时计算圆心对角线和直径比例，有效圆少于或多于四个均失败；不得直接依赖检测器/包解析器或复制识别逻辑，边界见 `../ShapeTemplateConsumer/AGENTS.md` |
+| 形状模板消费接口 | `../ShapeTemplateConsumer/` | `IShapeTemplateConsumer`、`IShapeTemplateSession` | 启动选择/加载由 `App.Application_Startup()` 调用模块接口，主窗口只持有接口及会话并在关闭时释放；工业相机面板在识别周期到达后向 SDK 请求一张原始 MONO8 快照并调用 `DetectGray8`；上次任务未完成时跳过当前周期，不取消、不缓存、不排队，完成后下周期取新快照；模板框四向各扩 10 px 后并行复用 DICE EDCircles 的黑圆识别属于模块内部，面板只消费 `ShapeDetectionResult.Circle`，忽略无圆的模板结果，仅在有效圆恰好四个时计算圆心对角线和直径比例，有效圆少于或多于四个均失败；公式2保留默认关闭的临时 `h=0` 测试开关，正常模式使用 `h = 实时拉伸位移 × α`；主窗口“变量”页“设置α”按钮打开窗口读取并保存到 `Setting.json`，默认系数为 `0.6` 且确认后持久化；不得删除实时位移读取路径；不得直接依赖检测器/包解析器或复制识别逻辑，边界见 `../ShapeTemplateConsumer/AGENTS.md` |
 | 窗口外观 | `../MainWindow.xaml.cs` | `OnSourceInitialized()`、`ConfigureWindowChrome()` | DPI / Win32 chrome；保持自包含发布路径兼容 |
 | PLC 状态与启动配方 | `../MainWindow.xaml.cs` | `Plc_PropertyChanged()`、`WaitForPlcConnectionAsync()`、`IsPlcConnected()`、`WriteStartupRecipeAsync()` | 通过 `MainViewModel` 和 `DataAqc`，不要另建 PLC 客户端 |
 | 说明书 / 帮助 | `MainWindow.Help.cs` | `LoadHelpDocument()`、`NavigateHelpItemAsync()`、`OpenManualDocumentAsync()`、`HelpSearch*()` | `ManualDocumentService`、`HelpDocumentViewer`；缓存规则见 `../Services/AGENTS.md` |
