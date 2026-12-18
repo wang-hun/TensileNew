@@ -18,7 +18,6 @@ public sealed record VisionCameraPreferences(
 public sealed class VisionCameraGray8Frame : IDisposable
 {
     private byte[]? _pixels;
-    private int _referenceCount = 1;
 
     private VisionCameraGray8Frame(int width, int height, int stride)
     {
@@ -39,39 +38,24 @@ public sealed class VisionCameraGray8Frame : IDisposable
     internal static VisionCameraGray8Frame Rent(int width, int height, int stride) =>
         new(width, height, stride);
 
-    public bool TryAddReference()
-    {
-        int count;
-        do
-        {
-            count = Volatile.Read(ref _referenceCount);
-            if (count == 0) return false;
-        } while (Interlocked.CompareExchange(ref _referenceCount, count + 1, count) != count);
-        return true;
-    }
-
     public void Dispose()
     {
-        int count;
-        do
-        {
-            count = Volatile.Read(ref _referenceCount);
-            if (count == 0) return;
-        } while (Interlocked.CompareExchange(ref _referenceCount, count - 1, count) != count);
-        if (count != 1) return;
         byte[]? pixels = Interlocked.Exchange(ref _pixels, null);
         if (pixels is not null) ArrayPool<byte>.Shared.Return(pixels);
     }
 }
 
-public sealed class VisionCameraFrameEventArgs(BitmapSource image, VisionCameraGray8Frame gray8Frame) : EventArgs
+public sealed class VisionCameraFrameEventArgs(BitmapSource image, VisionCameraGray8Frame? gray8Snapshot) : EventArgs, IDisposable
 {
+    private VisionCameraGray8Frame? _gray8Snapshot = gray8Snapshot;
     public BitmapSource Image { get; } = image;
     /// <summary>
-    /// Managed ArrayPool copy detached from the vendor SDK frame. Only valid during the callback unless the
-    /// consumer first calls TryAddReference(); retaining it never holds an SDK image or camera stream lock.
+    /// Optional, one-shot copy of the SDK's original MONO8 bytes, created only for an explicit snapshot request.
+    /// Ownership transfers to the consumer when taken; this object disposes an unclaimed snapshot.
     /// </summary>
-    public VisionCameraGray8Frame Gray8Frame { get; } = gray8Frame;
+    public VisionCameraGray8Frame? TakeGray8Snapshot() => Interlocked.Exchange(ref _gray8Snapshot, null);
+
+    public void Dispose() => Interlocked.Exchange(ref _gray8Snapshot, null)?.Dispose();
 }
 
 public sealed class VisionCameraErrorEventArgs(string message) : EventArgs
@@ -89,6 +73,8 @@ public interface IVisionCameraService : IAsyncDisposable
     Task ConnectAsync(string deviceId, CancellationToken cancellationToken = default);
     Task StartCaptureAsync(CancellationToken cancellationToken = default);
     Task StopCaptureAsync(CancellationToken cancellationToken = default);
+    bool TryRequestGray8Snapshot();
+    void CancelGray8SnapshotRequest();
     Task<VisionCameraParameters> GetParametersAsync(CancellationToken cancellationToken = default);
     Task SetParametersAsync(double exposure, double gain, CancellationToken cancellationToken = default);
 }

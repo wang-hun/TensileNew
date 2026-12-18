@@ -25,9 +25,7 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
     private IGXDevice? _device;
     private IGXStream? _stream;
     private IGXFeatureControl? _features;
-    private IGXImageFormatConvert? _converter;
-    private IntPtr _conversionBuffer;
-    private ulong _conversionCapacity;
+    private int _gray8SnapshotRequested;
     private volatile bool _connected;
     private volatile bool _capturing;
     private volatile bool _disposed;
@@ -71,7 +69,6 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
             _device = _factory!.OpenDeviceBySN(selected.GetSN(), GX_ACCESS_MODE.GX_ACCESS_EXCLUSIVE);
             _features = _device.GetRemoteFeatureControl();
             _stream = _device.OpenStream(0);
-            _converter = _factory!.CreateImageFormatConvert();
             if (_features.IsImplemented("TriggerMode"))
                 _features.GetEnumFeature("TriggerMode").SetValue("Off");
             if (_features.IsImplemented("AcquisitionMode"))
@@ -106,6 +103,11 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
 
     public Task StopCaptureAsync(CancellationToken cancellationToken = default) =>
         RunOnWorkerAsync(StopCaptureCore, cancellationToken);
+
+    public bool TryRequestGray8Snapshot() => _capturing && !_disposed &&
+        Interlocked.CompareExchange(ref _gray8SnapshotRequested, 1, 0) == 0;
+
+    public void CancelGray8SnapshotRequest() => Interlocked.Exchange(ref _gray8SnapshotRequested, 0);
 
     public async Task SaveFrameAsync(string filePath, CancellationToken cancellationToken = default)
     {
@@ -231,32 +233,28 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
             int width = checked((int)frame.GetWidth());
             int height = checked((int)frame.GetHeight());
             SavePendingFrame(frame);
-            IntPtr source = frame.GetBuffer();
             if (frame.GetPixelFormat() != GX_PIXEL_FORMAT_ENTRY.GX_PIXEL_FORMAT_MONO8)
-            {
-                _converter!.SetDstFormat(GX_PIXEL_FORMAT_ENTRY.GX_PIXEL_FORMAT_MONO8);
-                ulong required = _converter.GetBufferSizeForConversion(frame);
-                if (required > _conversionCapacity)
-                {
-                    if (_conversionBuffer != IntPtr.Zero) Marshal.FreeCoTaskMem(_conversionBuffer);
-                    _conversionBuffer = Marshal.AllocCoTaskMem(checked((int)required));
-                    _conversionCapacity = required;
-                }
-                _converter.Convert(frame, _conversionBuffer, required, false);
-                source = _conversionBuffer;
-            }
+                throw new InvalidOperationException($"相机输出格式为 {frame.GetPixelFormat()}，实时识别只接受 SDK 原始 MONO8，不执行像素格式转换。");
 
             int length = checked(width * height);
-            VisionCameraGray8Frame grayFrame = VisionCameraGray8Frame.Rent(width, height, width);
+            IntPtr source = frame.GetBuffer();
+            BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null,
+                source, length, width);
+            image.Freeze();
+            VisionCameraGray8Frame? snapshot = null;
             try
             {
-                byte[] pixels = grayFrame.Pixels;
-                Marshal.Copy(source, pixels, 0, length);
-                BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, pixels, width);
-                image.Freeze();
-                FrameArrived?.Invoke(this, new VisionCameraFrameEventArgs(image, grayFrame));
+                if (Interlocked.Exchange(ref _gray8SnapshotRequested, 0) == 1)
+                {
+                    snapshot = VisionCameraGray8Frame.Rent(width, height, width);
+                    Marshal.Copy(source, snapshot.Pixels, 0, length);
+                }
+
+                using VisionCameraFrameEventArgs eventArgs = new(image, snapshot);
+                snapshot = null;
+                FrameArrived?.Invoke(this, eventArgs);
             }
-            finally { grayFrame.Dispose(); }
+            finally { snapshot?.Dispose(); }
             return true;
         }
         finally { frame.Destroy(); }
@@ -297,6 +295,7 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
 
     private void StopCaptureCore()
     {
+        CancelGray8SnapshotRequest();
         FailPendingSave(new InvalidOperationException("相机采集已停止。"));
         if (!_capturing) return;
         _capturing = false;
@@ -318,12 +317,8 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
                 {
                     _device = null;
                     _features = null;
-                    _converter = null;
                     _connected = false;
                     _connectedDeviceId = null;
-                    if (_conversionBuffer != IntPtr.Zero) Marshal.FreeCoTaskMem(_conversionBuffer);
-                    _conversionBuffer = IntPtr.Zero;
-                    _conversionCapacity = 0;
                 }
             }
         }

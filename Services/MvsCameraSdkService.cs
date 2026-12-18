@@ -21,6 +21,7 @@ public sealed class MvsCameraSdkService : IVisionCameraService
     private volatile bool _connected;
     private volatile bool _capturing;
     private volatile bool _disposed;
+    private int _gray8SnapshotRequested;
     private bool _handle;
     private bool _grabberStarted;
     private string? _connectedDeviceId;
@@ -97,6 +98,11 @@ public sealed class MvsCameraSdkService : IVisionCameraService
     }, ct);
 
     public Task StopCaptureAsync(CancellationToken ct = default) => RunOnWorkerAsync(StopCaptureCore, ct);
+
+    public bool TryRequestGray8Snapshot() => _capturing && !_disposed &&
+        Interlocked.CompareExchange(ref _gray8SnapshotRequested, 1, 0) == 0;
+
+    public void CancelGray8SnapshotRequest() => Interlocked.Exchange(ref _gray8SnapshotRequested, 0);
 
     public Task<VisionCameraParameters> GetParametersAsync(CancellationToken ct = default) => RunOnWorkerAsync(() =>
     {
@@ -179,10 +185,6 @@ public sealed class MvsCameraSdkService : IVisionCameraService
 
     private void CameraWorkerLoop()
     {
-        IntPtr buffer = IntPtr.Zero;
-        int capacity = 0;
-        try
-        {
             while (true)
             {
                 if (_commands.TryTake(out Action? command))
@@ -207,7 +209,7 @@ public sealed class MvsCameraSdkService : IVisionCameraService
 
                 try
                 {
-                    CaptureOneFrame(ref buffer, ref capacity);
+                    CaptureOneFrame();
                 }
                 catch (Exception exception)
                 {
@@ -217,11 +219,6 @@ public sealed class MvsCameraSdkService : IVisionCameraService
                     catch { }
                 }
             }
-        }
-        finally
-        {
-            if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
-        }
     }
 
     private IReadOnlyList<VisionCameraDevice> EnumerateDevicesCore()
@@ -243,67 +240,50 @@ public sealed class MvsCameraSdkService : IVisionCameraService
         return result;
     }
 
-    private void CaptureOneFrame(ref IntPtr buffer, ref int capacity)
+    private void CaptureOneFrame()
     {
         IMVDefine.IMV_Frame frame = new();
         if (_camera.IMV_GetFrame(ref frame, 50) != IMVDefine.IMV_OK) return;
-
-        int width = (int)frame.frameInfo.width;
-        int height = (int)frame.frameInfo.height;
-        int length = checked(width * height);
-        VisionCameraGray8Frame grayFrame = VisionCameraGray8Frame.Rent(width, height, width);
-        byte[] pixels = grayFrame.Pixels;
+        VisionCameraGray8Frame? snapshot = null;
         try
         {
-            if (frame.frameInfo.pixelFormat == IMVDefine.IMV_EPixelType.gvspPixelMono8 &&
-                frame.frameInfo.paddingX == 0 && frame.frameInfo.paddingY == 0)
+            int width = checked((int)frame.frameInfo.width);
+            int height = checked((int)frame.frameInfo.height);
+            int stride = checked(width + (int)frame.frameInfo.paddingX);
+            if (width <= 0 || height <= 0 || stride < width)
+                throw new InvalidOperationException("MVS SDK 返回的 MONO8 帧宽度、高度或行步长无效。");
+            int length = checked(stride * height);
+            if ((long)frame.frameInfo.size < length)
+                throw new InvalidOperationException(
+                    $"MVS SDK 帧数据不足：width={width}, height={height}, stride={stride}, frameBytes={frame.frameInfo.size}。");
+            if (frame.frameInfo.pixelFormat != IMVDefine.IMV_EPixelType.gvspPixelMono8)
+                throw new InvalidOperationException(
+                    $"相机输出格式为 {frame.frameInfo.pixelFormat}，实时识别只接受 SDK 原始 MONO8，不执行像素格式转换。");
+
+            BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null,
+                frame.pData, checked((int)frame.frameInfo.size), stride);
+            image.Freeze();
+
+            if (Interlocked.Exchange(ref _gray8SnapshotRequested, 0) == 1)
             {
-                Marshal.Copy(frame.pData, pixels, 0, length);
+                snapshot = VisionCameraGray8Frame.Rent(width, height, stride);
+                Marshal.Copy(frame.pData, snapshot.Pixels, 0, length);
             }
-            else
-            {
-                if (length > capacity)
-                {
-                    if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
-                    buffer = Marshal.AllocHGlobal(length);
-                    capacity = length;
-                }
-                IMVDefine.IMV_PixelConvertParam conversion = new()
-                {
-                    nWidth = frame.frameInfo.width,
-                    nHeight = frame.frameInfo.height,
-                    ePixelFormat = frame.frameInfo.pixelFormat,
-                    pSrcData = frame.pData,
-                    nSrcDataLen = frame.frameInfo.size,
-                    nPaddingX = frame.frameInfo.paddingX,
-                    nPaddingY = frame.frameInfo.paddingY,
-                    eBayerDemosaic = IMVDefine.IMV_EBayerDemosaic.demosaicBilinear,
-                    eDstPixelFormat = IMVDefine.IMV_EPixelType.gvspPixelMono8,
-                    pDstBuf = buffer,
-                    nDstBufSize = (uint)capacity
-                };
-                Check(_camera.IMV_PixelConvert(ref conversion), "转换灰度图像");
-                Marshal.Copy(buffer, pixels, 0, length);
-            }
-        }
-        catch
-        {
-            grayFrame.Dispose();
-            throw;
+
+            using VisionCameraFrameEventArgs eventArgs = new(image, snapshot);
+            snapshot = null;
+            FrameArrived?.Invoke(this, eventArgs);
         }
         finally
         {
             _camera.IMV_ReleaseFrame(ref frame);
+            snapshot?.Dispose();
         }
-
-        BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, pixels, width);
-        image.Freeze();
-        try { FrameArrived?.Invoke(this, new VisionCameraFrameEventArgs(image, grayFrame)); }
-        finally { grayFrame.Dispose(); }
     }
 
     private void StopCaptureCore()
     {
+        CancelGray8SnapshotRequest();
         if (!_grabberStarted) return;
         _capturing = false;
         Check(_camera.IMV_StopGrabbing(), "结束采集");

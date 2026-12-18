@@ -37,7 +37,6 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private BitmapSource? _latestImage;
     private BitmapSource? _latestCapturedImage;
     private int _recognitionState;
-    private long _recognitionRequestDeadline;
     private readonly object _frameDispatchLock = new();
     private BitmapSource? _pendingImage;
     private bool _frameDispatchPending;
@@ -197,6 +196,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _saveTimer.Stop();
         _templateRecognitionTimer.Stop();
         Interlocked.Exchange(ref _recognitionState, RecognitionIdle);
+        _service?.CancelGray8SnapshotRequest();
         _recognitionCancellation?.Cancel();
         _isReleasing = true;
         _continuousSavingRequested = false;
@@ -444,6 +444,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private async void StopCapture_Click(object sender, RoutedEventArgs e)
     {
         if (_service is null) return;
+        CancelPendingRecognitionSnapshot();
         _continuousSavingRequested = false;
         _saveTimer.Stop();
         try
@@ -703,20 +704,6 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             }
         }
 
-        VisionCameraGray8Frame? recognitionFrame = null;
-        long recognitionDeadline = 0;
-        if (Interlocked.CompareExchange(ref _recognitionState,
-                RecognitionFrameClaimed, RecognitionFrameRequested) == RecognitionFrameRequested)
-        {
-            recognitionDeadline = Volatile.Read(ref _recognitionRequestDeadline);
-            // This only retains the managed ArrayPool buffer. It never holds or locks an SDK frame.
-            if (Stopwatch.GetTimestamp() < recognitionDeadline && e.Gray8Frame.TryAddReference())
-                recognitionFrame = e.Gray8Frame;
-            else
-                Interlocked.CompareExchange(ref _recognitionState,
-                    RecognitionIdle, RecognitionFrameClaimed);
-        }
-
         if (scheduleDispatch)
         {
             try
@@ -762,11 +749,18 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             }
         }
 
+        VisionCameraGray8Frame? recognitionFrame = e.TakeGray8Snapshot();
         if (recognitionFrame is null) return;
+        if (Interlocked.CompareExchange(ref _recognitionState,
+                RecognitionFrameClaimed, RecognitionFrameRequested) != RecognitionFrameRequested)
+        {
+            recognitionFrame.Dispose();
+            return;
+        }
         try
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Normal,
-                () => StartRecognitionForFrame(recognitionFrame, recognitionDeadline));
+                () => StartRecognitionForFrame(recognitionFrame));
         }
         catch (InvalidOperationException) when (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
         {
@@ -852,6 +846,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         {
             _templateRecognitionTimer.Stop();
             Interlocked.Exchange(ref _recognitionState, RecognitionIdle);
+            _service?.CancelGray8SnapshotRequest();
             _recognitionCancellation?.Cancel();
             _detectionResults = Array.Empty<ShapeDetectionResult>();
             RenderDetectionOverlay(CameraImageCanvas.Width, CameraImageCanvas.Height);
@@ -890,17 +885,17 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
         if (Volatile.Read(ref _recognitionState) != RecognitionIdle) return;
 
-        long deadline = Stopwatch.GetTimestamp() + (long)Math.Ceiling(
-            _templateRecognitionInterval.TotalSeconds * Stopwatch.Frequency);
-        Volatile.Write(ref _recognitionRequestDeadline, deadline);
         if (Interlocked.CompareExchange(ref _recognitionState,
                 RecognitionFrameRequested, RecognitionIdle) != RecognitionIdle)
         {
             return;
         }
+        if (!_service.TryRequestGray8Snapshot())
+            Interlocked.CompareExchange(ref _recognitionState,
+                RecognitionIdle, RecognitionFrameRequested);
     }
 
-    private void StartRecognitionForFrame(VisionCameraGray8Frame frame, long deadline)
+    private void StartRecognitionForFrame(VisionCameraGray8Frame frame)
     {
         if (Volatile.Read(ref _recognitionState) != RecognitionFrameClaimed ||
             _isReleasing || _recognitionTask is { IsCompleted: false } ||
@@ -913,22 +908,12 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             return;
         }
 
-        long remainingTicks = deadline - Stopwatch.GetTimestamp();
-        TimeSpan remaining = TimeSpan.FromSeconds((double)remainingTicks / Stopwatch.Frequency);
-        if (remaining <= TimeSpan.Zero)
-        {
-            frame.Dispose();
-            Interlocked.CompareExchange(ref _recognitionState,
-                RecognitionIdle, RecognitionFrameClaimed);
-            return;
-        }
-        _recognitionTask = DetectAndRenderAsync(session, frame, remaining, deadline);
+        _recognitionTask = DetectAndRenderAsync(session, frame);
     }
 
-    private async Task DetectAndRenderAsync(IShapeTemplateSession session,
-        VisionCameraGray8Frame frame, TimeSpan remaining, long deadline)
+    private async Task DetectAndRenderAsync(IShapeTemplateSession session, VisionCameraGray8Frame frame)
     {
-        using var cancellation = new CancellationTokenSource(remaining);
+        using var cancellation = new CancellationTokenSource();
         _recognitionCancellation = cancellation;
         try
         {
@@ -936,7 +921,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 frame.Pixels, frame.Width, frame.Height, frame.Stride,
                 cancellationToken: cancellation.Token));
             TimeSpan elapsed = Stopwatch.GetElapsedTime(frame.CapturedTimestamp);
-            if (cancellation.IsCancellationRequested || Stopwatch.GetTimestamp() >= deadline ||
+            if (cancellation.IsCancellationRequested ||
                 _isReleasing || EnableTemplateRecognitionCheckBox.IsChecked != true ||
                 CameraImageCanvas.Width != frame.Width || CameraImageCanvas.Height != frame.Height)
             {
@@ -949,9 +934,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            if (!_isReleasing && EnableTemplateRecognitionCheckBox.IsChecked == true &&
-                Stopwatch.GetTimestamp() >= deadline)
-                SetStatus($"识别超过 {_templateRecognitionInterval.TotalMilliseconds:F0} ms，已丢弃过期帧");
+            // Cancellation is reserved for explicit disable/release; elapsed recognition time never cancels a run.
         }
         catch (Exception exception)
         {
@@ -1209,6 +1192,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void Service_CaptureFailed(object? sender, VisionCameraErrorEventArgs e) => Dispatcher.BeginInvoke(async () =>
     {
+        CancelPendingRecognitionSnapshot();
         _continuousSavingRequested = false;
         _saveTimer.Stop();
         if (_service is not null)
@@ -1221,6 +1205,13 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         ImageHintPanel.Visibility = Visibility.Visible;
         SetStatus($"相机采集失败：{e.Message}");
     });
+
+    private void CancelPendingRecognitionSnapshot()
+    {
+        _service?.CancelGray8SnapshotRequest();
+        Interlocked.CompareExchange(ref _recognitionState,
+            RecognitionIdle, RecognitionFrameRequested);
+    }
 
     private BitmapSource? GetLatestCapturedImage()
     {

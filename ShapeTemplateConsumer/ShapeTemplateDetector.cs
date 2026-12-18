@@ -111,13 +111,15 @@ internal sealed class ShapeTemplateDetector : IDisposable
     {
         ArgumentNullException.ThrowIfNull(pixels);
         if (width <= 0 || height <= 0 || stride < width || pixels.Length < checked(stride * height))
-            throw new ArgumentException("GRAY8 图像缓冲区尺寸或步长无效。", nameof(pixels));
+            throw new ArgumentException(
+                $"SDK MONO8 快照无效：width={width}, height={height}, stride={stride}, bufferLength={pixels.Length}.",
+                nameof(pixels));
         options ??= defaultDetectionOptions;
         ValidateOptions(options, width, height);
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested) return Array.Empty<ShapeDetectionResult>();
         IReadOnlyList<ShapeDetectionResult> matches =
             ShapeTemplateNative.MatchGray8(nativeDetector, pixels, width, height, stride, options);
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested) return Array.Empty<ShapeDetectionResult>();
         return ShapeCircleRefiner.RefineGray8(pixels, width, height, stride, matches, cancellationToken);
     }
 

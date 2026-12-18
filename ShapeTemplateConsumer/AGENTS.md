@@ -10,7 +10,7 @@
 - 提供 Debug 启动及打包工具共用的原生模板文件选择窗口；所选文件必须在窗口关闭前完成模块校验。
 - 在打开模板包时由模块内 native bridge 用 `line2Dup::Detector::readClass()` 还原已训练模型；识别只调用 native `match()`，不调用 `shape_create()`。
 - 每个模板匹配框的左、上、右、下各固定扩展 10 px 作为后处理 ROI；只接受白底黑圆，完整复用 DICE 标定页的两档缩放、中值核 5、EDCircles 候选、阈值 20 的径向 Sobel 卡尺、内点重拟合与完整圆筛选，极性固定为 `DarkInside`（径向黑到白）。不得以 Otsu、轮廓、圆度、模板中心距离或模板宽度差门槛替代或追加筛选。同一帧最多四个目标 ROI 在 UI 线程外并行运行；ED_Lib 的 NFA 可变查询缓存使用逐线程存储以避免数据竞争，但计算公式不得修改。圆测量失败时保留模板匹配结果，但 `Circle` 为 `null`；下游忽略无圆结果，仅当有效圆恰好四个时计算几何，有效圆少于或多于四个均失败，模板目标总数不构成前置条件，且不得回退到模板框中心或宽度。
-- 实时工业相机入口使用 `IShapeTemplateSession.DetectGray8`，直接将 SDK 的 `GRAY8` 内存传给 native `shape_match_gray8`；不得经 WPF `BitmapSource` 转 BGRA、编码图片或文件中转。取消/超时在 native 模板匹配返回后必须立即阻断圆后处理，圆并行循环也必须响应取消。`DetectBgra32` 仅作为通用兼容入口保留。
+- 实时工业相机入口使用 `IShapeTemplateSession.DetectGray8`，直接将按请求从 SDK 原始 MONO8 帧复制的灰度字节（保留其实际行步长）传给 native `shape_match_gray8`；不得转像素格式、经 WPF 预览取图、编码图片或文件中转。模板检测不得因识别周期已过而取消或丢弃运行结果；只有显式关闭/释放才取消，显式取消在 native 匹配返回后阻断圆后处理，圆并行循环也响应取消。`DetectBgra32` 仅作为通用兼容入口保留。
 - 提供唯一的主程序接入契约：`IShapeTemplateConsumer` / `IShapeTemplateSession`。
 - 维护模板模型、检测算法、选项校验和模块内部实现。
 
