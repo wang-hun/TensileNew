@@ -238,17 +238,31 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
 
             int length = checked(width * height);
             IntPtr source = frame.GetBuffer();
-            BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null,
-                source, length, width);
-            image.Freeze();
             VisionCameraGray8Frame? snapshot = null;
             try
             {
-                if (Interlocked.Exchange(ref _gray8SnapshotRequested, 0) == 1)
+                bool snapshotRequested = Interlocked.Exchange(ref _gray8SnapshotRequested, 0) == 1;
+                if (snapshotRequested)
                 {
                     snapshot = VisionCameraGray8Frame.Rent(width, height, width);
                     Marshal.Copy(source, snapshot.Pixels, 0, length);
                 }
+
+                BitmapSource image;
+                IntPtr imageBuffer = source;
+                GCHandle? pinnedSnapshot = null;
+                if (snapshotRequested)
+                {
+                    pinnedSnapshot = GCHandle.Alloc(snapshot!.Pixels, GCHandleType.Pinned);
+                    imageBuffer = pinnedSnapshot.Value.AddrOfPinnedObject();
+                }
+                try
+                {
+                    image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null,
+                        imageBuffer, length, width);
+                    image.Freeze();
+                }
+                finally { pinnedSnapshot?.Free(); }
 
                 using VisionCameraFrameEventArgs eventArgs = new(image, snapshot);
                 snapshot = null;

@@ -57,9 +57,9 @@
       </Grid>
     </Border>
     <Viewbox x:Name="FooterScale" Grid.Row="2" Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Top">
-      <Grid Width="1250" Height="160" Margin="0,2,0,0">
+      <Grid Width="1250" Height="184" Margin="0,2,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-        <Grid.RowDefinitions><RowDefinition Height="26" /><RowDefinition Height="48" /><RowDefinition Height="48" /><RowDefinition Height="24" /></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="26" /><RowDefinition Height="48" /><RowDefinition Height="48" /><RowDefinition Height="28" /><RowDefinition Height="28" /></Grid.RowDefinitions>
         <Grid Grid.Row="0" Grid.ColumnSpan="2">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
           <Grid>
@@ -113,6 +113,11 @@
           <Button x:Name="ResetImageViewButton" Margin="14,0,0,0" Padding="8,0" Height="24" MinWidth="82" Style="{StaticResource CameraSecondaryButton}" IsEnabled="False" ToolTip="重置为完整适配视图" Click="ResetImageView_Click"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><iconPacks:PackIconMaterial Kind="ImageFilterCenterFocusStrong" Width="15" Height="15" Margin="0,0,5,0" /><TextBlock Text="重置视图" /></StackPanel></Button>
         </StackPanel>
         <TextBlock x:Name="SaveStatusText" Grid.Row="3" Grid.Column="1" Margin="18,0,0,0" Foreground="{DynamicResource AppMetricNameForegroundBrush}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="4" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+          <CheckBox x:Name="EnableSearchRegionCheckBox" Content="限制识别区域" Foreground="{DynamicResource AppMetricNameForegroundBrush}" VerticalAlignment="Center" Checked="SearchRegion_Changed" Unchecked="SearchRegion_Changed" ToolTip="启用后只在蓝色矩形内搜索模板；可拖动矩形或边角调整大小。" />
+          <Button x:Name="EditSearchRegionButton" Content="编辑区域" Margin="8,0,0,0" Padding="8,0" Height="24" MinWidth="68" Style="{StaticResource CameraSecondaryButton}" Click="EditSearchRegion_Click" ToolTip="在图像上拖动绘制、移动或调整识别区域。" />
+          <Button x:Name="FullImageSearchRegionButton" Content="全图" Margin="4,0,0,0" Padding="8,0" Height="24" MinWidth="46" Style="{StaticResource CameraSecondaryButton}" Click="FullImageSearchRegion_Click" ToolTip="清除区域限制，恢复整幅图像搜索。" />
+        </StackPanel>
       </Grid>
     </Viewbox>
   </Grid>

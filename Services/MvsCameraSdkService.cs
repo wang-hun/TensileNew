@@ -260,15 +260,24 @@ public sealed class MvsCameraSdkService : IVisionCameraService
                 throw new InvalidOperationException(
                     $"相机输出格式为 {frame.frameInfo.pixelFormat}，实时识别只接受 SDK 原始 MONO8，不执行像素格式转换。");
 
-            BitmapSource image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null,
-                frame.pData, checked((int)frame.frameInfo.size), stride);
-            image.Freeze();
-
-            if (Interlocked.Exchange(ref _gray8SnapshotRequested, 0) == 1)
+            bool snapshotRequested = Interlocked.Exchange(ref _gray8SnapshotRequested, 0) == 1;
+            if (snapshotRequested)
             {
                 snapshot = VisionCameraGray8Frame.Rent(width, height, stride);
                 Marshal.Copy(frame.pData, snapshot.Pixels, 0, length);
             }
+
+            BitmapSource image;
+            IntPtr imageBuffer = frame.pData;
+            GCHandle? pinnedSnapshot = snapshotRequested ? GCHandle.Alloc(snapshot!.Pixels, GCHandleType.Pinned) : null;
+            if (pinnedSnapshot is { } pinned) imageBuffer = pinned.AddrOfPinnedObject();
+            try
+            {
+                image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null,
+                    imageBuffer, length, stride);
+                image.Freeze();
+            }
+            finally { pinnedSnapshot?.Free(); }
 
             using VisionCameraFrameEventArgs eventArgs = new(image, snapshot);
             snapshot = null;

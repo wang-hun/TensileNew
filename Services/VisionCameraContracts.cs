@@ -45,10 +45,10 @@ public sealed class VisionCameraGray8Frame : IDisposable
     }
 }
 
-public sealed class VisionCameraFrameEventArgs(BitmapSource image, VisionCameraGray8Frame? gray8Snapshot) : EventArgs, IDisposable
+public sealed class VisionCameraFrameEventArgs(BitmapSource? image, VisionCameraGray8Frame? gray8Snapshot) : EventArgs, IDisposable
 {
     private VisionCameraGray8Frame? _gray8Snapshot = gray8Snapshot;
-    public BitmapSource Image { get; } = image;
+    public BitmapSource? Image { get; } = image;
     /// <summary>
     /// Optional, one-shot copy of the SDK's original MONO8 bytes, created only for an explicit snapshot request.
     /// Ownership transfers to the consumer when taken; this object disposes an unclaimed snapshot.

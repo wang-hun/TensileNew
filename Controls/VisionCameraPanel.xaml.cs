@@ -60,6 +60,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private Func<double?>? _currentTensileDisplacementProvider;
     private readonly ScaleTransform _imageScale = new(1, 1);
     private readonly TranslateTransform _imageTranslation = new();
+    private Rect? _searchRegion;
+    private SearchRegionEditor? _searchRegionEditor;
+    private bool _isEditingSearchRegion;
     private double _fitScale = 1;
     private double _userZoom = 1;
     private bool _imageViewAdjusted;
@@ -692,59 +695,64 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private void Service_FrameArrived(object? sender, VisionCameraFrameEventArgs e)
     {
         if (_isReleasing || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-        bool scheduleDispatch = false;
-        lock (_frameDispatchLock)
+        if (e.Image is { } previewImage)
         {
-            _latestCapturedImage = e.Image;
-            _pendingImage = e.Image;
-            if (!_frameDispatchPending)
+            bool scheduleDispatch = false;
+            lock (_frameDispatchLock)
             {
-                _frameDispatchPending = true;
-                scheduleDispatch = true;
-            }
-        }
-
-        if (scheduleDispatch)
-        {
-            try
-            {
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, () =>
+                _latestCapturedImage = previewImage;
+                _pendingImage = previewImage;
+                if (!_frameDispatchPending)
                 {
-                    BitmapSource? image;
+                    _frameDispatchPending = true;
+                    scheduleDispatch = true;
+                }
+            }
+
+            if (scheduleDispatch)
+            {
+                try
+                {
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, () =>
+                    {
+                        BitmapSource? image;
+                        lock (_frameDispatchLock)
+                        {
+                            image = _pendingImage;
+                            _pendingImage = null;
+                            _frameDispatchPending = false;
+                        }
+                        if (image is null || _isReleasing) return;
+                        _latestImage = image;
+                        CameraImage.Source = image;
+                        if (CameraImageCanvas.Width != image.PixelWidth || CameraImageCanvas.Height != image.PixelHeight)
+                        {
+                            _searchRegion = null;
+                            _searchRegionEditor = null;
+                            CameraImageCanvas.Width = image.PixelWidth;
+                            CameraImageCanvas.Height = image.PixelHeight;
+                            CameraImage.Width = image.PixelWidth;
+                            CameraImage.Height = image.PixelHeight;
+                            _imageViewAdjusted = false;
+                            _detectionResults = Array.Empty<ShapeDetectionResult>();
+                            DetectionOverlayCanvas.Width = image.PixelWidth;
+                            DetectionOverlayCanvas.Height = image.PixelHeight;
+                            RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
+                        }
+                        // 标记跟随识别结果更新，不在每个预览帧重复清空、计算和创建控件。
+                        ResetImageViewButton.IsEnabled = true;
+                        if (!_imageViewAdjusted) ResetImageView();
+                        ImageHintPanel.Visibility = Visibility.Collapsed;
+                        UpdateControlAvailability();
+                    });
+                }
+                catch (InvalidOperationException) when (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+                {
                     lock (_frameDispatchLock)
                     {
-                        image = _pendingImage;
                         _pendingImage = null;
                         _frameDispatchPending = false;
                     }
-                    if (image is null || _isReleasing) return;
-                    _latestImage = image;
-                    CameraImage.Source = image;
-                    if (CameraImageCanvas.Width != image.PixelWidth || CameraImageCanvas.Height != image.PixelHeight)
-                    {
-                        CameraImageCanvas.Width = image.PixelWidth;
-                        CameraImageCanvas.Height = image.PixelHeight;
-                        CameraImage.Width = image.PixelWidth;
-                        CameraImage.Height = image.PixelHeight;
-                        _imageViewAdjusted = false;
-                        _detectionResults = Array.Empty<ShapeDetectionResult>();
-                        DetectionOverlayCanvas.Width = image.PixelWidth;
-                        DetectionOverlayCanvas.Height = image.PixelHeight;
-                        RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
-                    }
-                    // 标记跟随识别结果更新，不在每个预览帧重复清空、计算和创建控件。
-                    ResetImageViewButton.IsEnabled = true;
-                    if (!_imageViewAdjusted) ResetImageView();
-                    ImageHintPanel.Visibility = Visibility.Collapsed;
-                    UpdateControlAvailability();
-                });
-            }
-            catch (InvalidOperationException) when (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
-            {
-                lock (_frameDispatchLock)
-                {
-                    _pendingImage = null;
-                    _frameDispatchPending = false;
                 }
             }
         }
@@ -791,6 +799,24 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         if (CameraImage.Source is null) return;
         if (ResetImageViewButton.IsMouseOver) return;
+        if (_isEditingSearchRegion && CameraImage.Source is BitmapSource source)
+        {
+            Point imagePoint = ViewportToImage(e.GetPosition(CameraViewport));
+            if (imagePoint.X < 0 || imagePoint.Y < 0 || imagePoint.X > source.PixelWidth || imagePoint.Y > source.PixelHeight)
+                return;
+
+            SearchRegionHandle handle = _searchRegion is Rect current
+                ? SearchRegionEditor.HitTest(current, imagePoint, 6 / Math.Max(_imageScale.ScaleX, 0.001))
+                    ?? SearchRegionHandle.Create
+                : SearchRegionHandle.Create;
+            Rect original = _searchRegion ?? Rect.Empty;
+            _searchRegionEditor = new SearchRegionEditor(original, imagePoint, handle, source.PixelWidth, source.PixelHeight);
+            CameraViewport.CaptureMouse();
+            CameraViewport.Cursor = handle == SearchRegionHandle.Move ? Cursors.SizeAll : Cursors.Cross;
+            RenderDetectionOverlay(source.PixelWidth, source.PixelHeight);
+            e.Handled = true;
+            return;
+        }
         _isDraggingImage = true;
         _dragStartPointer = e.GetPosition(CameraViewport);
         _dragStartTranslation = new Point(_imageTranslation.X, _imageTranslation.Y);
@@ -802,6 +828,13 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void CameraViewport_MouseMove(object sender, MouseEventArgs e)
     {
+        if (_searchRegionEditor is not null && CameraImage.Source is BitmapSource source)
+        {
+            _searchRegionEditor.Update(ViewportToImage(e.GetPosition(CameraViewport)));
+            RenderDetectionOverlay(source.PixelWidth, source.PixelHeight);
+            e.Handled = true;
+            return;
+        }
         if (!_isDraggingImage) return;
         Point pointer = e.GetPosition(CameraViewport);
         _imageTranslation.X = _dragStartTranslation.X + pointer.X - _dragStartPointer.X;
@@ -811,6 +844,17 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void CameraViewport_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_searchRegionEditor is not null && CameraImage.Source is BitmapSource source)
+        {
+            _searchRegionEditor.Update(ViewportToImage(e.GetPosition(CameraViewport)));
+            _searchRegion = _searchRegionEditor.ToImageRectangle();
+            _searchRegionEditor = null;
+            CameraViewport.ReleaseMouseCapture();
+            CameraViewport.Cursor = Cursors.Arrow;
+            RenderDetectionOverlay(source.PixelWidth, source.PixelHeight);
+            e.Handled = true;
+            return;
+        }
         if (!_isDraggingImage) return;
         _isDraggingImage = false;
         CameraViewport.ReleaseMouseCapture();
@@ -820,6 +864,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private void CameraViewport_LostMouseCapture(object sender, MouseEventArgs e)
     {
         _isDraggingImage = false;
+        _searchRegionEditor = null;
         CameraViewport.Cursor = Cursors.Arrow;
     }
 
@@ -852,6 +897,50 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             RenderDetectionOverlay(CameraImageCanvas.Width, CameraImageCanvas.Height);
             SetStatus("模板识别已关闭");
         }
+    }
+
+    private void SearchRegion_Changed(object sender, RoutedEventArgs e)
+    {
+        if (EnableSearchRegionCheckBox.IsChecked != true)
+        {
+            _isEditingSearchRegion = false;
+            EditSearchRegionButton.Content = "编辑区域";
+            CameraViewport.Cursor = Cursors.Arrow;
+        }
+        if (CameraImage.Source is BitmapSource image)
+            RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
+    }
+
+    private void EditSearchRegion_Click(object sender, RoutedEventArgs e)
+    {
+        _isEditingSearchRegion = !_isEditingSearchRegion;
+        if (_isEditingSearchRegion)
+        {
+            EnableSearchRegionCheckBox.IsChecked = true;
+            EditSearchRegionButton.Content = "结束编辑";
+            CameraViewport.Cursor = Cursors.Cross;
+            SetStatus("在图像上拖动绘制识别区域；拖动矩形内部可移动，拖动边角可调整大小");
+        }
+        else
+        {
+            EditSearchRegionButton.Content = "编辑区域";
+            CameraViewport.Cursor = Cursors.Arrow;
+            SetStatus("识别区域编辑已结束");
+        }
+        if (CameraImage.Source is BitmapSource image)
+            RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
+    }
+
+    private void FullImageSearchRegion_Click(object sender, RoutedEventArgs e)
+    {
+        _searchRegion = null;
+        _searchRegionEditor = null;
+        _isEditingSearchRegion = false;
+        EnableSearchRegionCheckBox.IsChecked = false;
+        EditSearchRegionButton.Content = "编辑区域";
+        CameraViewport.Cursor = Cursors.Arrow;
+        if (CameraImage.Source is BitmapSource image)
+            RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
     }
 
     private void GeometryCalculation_Changed(object sender, RoutedEventArgs e) =>
@@ -917,8 +1006,17 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _recognitionCancellation = cancellation;
         try
         {
+            ShapeTemplateRecognitionOptions? packageOptions = session.RecognitionOptions;
+            ShapeDetectionRegion? region = EnableSearchRegionCheckBox.IsChecked == true && _searchRegion is Rect selected
+                ? new ShapeDetectionRegion((int)selected.X, (int)selected.Y, (int)selected.Width, (int)selected.Height)
+                : null;
+            var detectionOptions = new ShapeDetectionOptions(
+                (float)(packageOptions?.MinimumSimilarity ?? 60),
+                (float)(packageOptions?.DuplicateOverlap ?? 0.3),
+                region);
             IReadOnlyList<ShapeDetectionResult> results = await Task.Run(() => session.DetectGray8(
                 frame.Pixels, frame.Width, frame.Height, frame.Stride,
+                detectionOptions,
                 cancellationToken: cancellation.Token));
             TimeSpan elapsed = Stopwatch.GetElapsedTime(frame.CapturedTimestamp);
             if (cancellation.IsCancellationRequested ||
@@ -998,6 +1096,42 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             Canvas.SetLeft(center, circle.CenterX - center.Width / 2.0);
             Canvas.SetTop(center, circle.CenterY - center.Height / 2.0);
             DetectionOverlayCanvas.Children.Add(center);
+        }
+
+        Rect? searchRegion = _searchRegionEditor?.Preview ?? _searchRegion;
+        if (searchRegion is Rect selected && (EnableSearchRegionCheckBox.IsChecked == true || _isEditingSearchRegion))
+        {
+            double scale = Math.Max(_imageScale.ScaleX, 0.001);
+            double handleSize = 7 / scale;
+            var outline = new ShapeRectangle
+            {
+                Width = selected.Width,
+                Height = selected.Height,
+                Stroke = Brushes.DeepSkyBlue,
+                StrokeThickness = 1.5 / scale,
+                StrokeDashArray = _searchRegionEditor is null ? null : new DoubleCollection { 5 / scale, 3 / scale },
+                Fill = Brushes.Transparent
+            };
+            Canvas.SetLeft(outline, selected.X);
+            Canvas.SetTop(outline, selected.Y);
+            DetectionOverlayCanvas.Children.Add(outline);
+            if (_isEditingSearchRegion)
+            {
+                foreach (Point point in new[]
+                {
+                    selected.TopLeft, selected.TopRight, selected.BottomLeft, selected.BottomRight,
+                    new Point(selected.Left + selected.Width / 2, selected.Top),
+                    new Point(selected.Left + selected.Width / 2, selected.Bottom),
+                    new Point(selected.Left, selected.Top + selected.Height / 2),
+                    new Point(selected.Right, selected.Top + selected.Height / 2)
+                })
+                {
+                    var handle = new ShapeRectangle { Width = handleSize, Height = handleSize, Fill = Brushes.DeepSkyBlue };
+                    Canvas.SetLeft(handle, point.X - handleSize / 2);
+                    Canvas.SetTop(handle, point.Y - handleSize / 2);
+                    DetectionOverlayCanvas.Children.Add(handle);
+                }
+            }
         }
 
         if (EnableGeometryCalculationCheckBox.IsChecked != true) return;
@@ -1164,6 +1298,12 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private readonly record struct DetectionCenter(double X, double Y);
 
+    private Point ViewportToImage(Point point)
+    {
+        double scale = Math.Max(_imageScale.ScaleX, 0.001);
+        return new Point((point.X - _imageTranslation.X) / scale, (point.Y - _imageTranslation.Y) / scale);
+    }
+
     private void ResetImageView()
     {
         if (CameraImage.Source is not BitmapSource || CameraViewport.ActualWidth <= 0 || CameraViewport.ActualHeight <= 0 ||
@@ -1220,4 +1360,83 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void SetStatus(string text) => OperationStatusText.Text = text;
     private void SetSaveStatus(string text) => SaveStatusText.Text = text;
+
+    private enum SearchRegionHandle { Create, Move, Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
+
+    private sealed class SearchRegionEditor
+    {
+        private readonly Rect _original;
+        private readonly Point _origin;
+        private readonly SearchRegionHandle _handle;
+        private readonly double _imageWidth;
+        private readonly double _imageHeight;
+
+        public Rect Preview { get; private set; }
+
+        public SearchRegionEditor(Rect original, Point origin, SearchRegionHandle handle, double imageWidth, double imageHeight)
+        {
+            _original = original;
+            _origin = origin;
+            _handle = handle;
+            _imageWidth = imageWidth;
+            _imageHeight = imageHeight;
+            Preview = handle == SearchRegionHandle.Create ? new Rect(origin, origin) : original;
+        }
+
+        public static SearchRegionHandle? HitTest(Rect rectangle, Point point, double tolerance)
+        {
+            if (rectangle.IsEmpty || point.X < rectangle.Left - tolerance || point.X > rectangle.Right + tolerance ||
+                point.Y < rectangle.Top - tolerance || point.Y > rectangle.Bottom + tolerance) return null;
+            bool left = Math.Abs(point.X - rectangle.Left) <= tolerance;
+            bool right = Math.Abs(point.X - rectangle.Right) <= tolerance;
+            bool top = Math.Abs(point.Y - rectangle.Top) <= tolerance;
+            bool bottom = Math.Abs(point.Y - rectangle.Bottom) <= tolerance;
+            if (left && top) return SearchRegionHandle.TopLeft;
+            if (right && top) return SearchRegionHandle.TopRight;
+            if (left && bottom) return SearchRegionHandle.BottomLeft;
+            if (right && bottom) return SearchRegionHandle.BottomRight;
+            if (left) return SearchRegionHandle.Left;
+            if (right) return SearchRegionHandle.Right;
+            if (top) return SearchRegionHandle.Top;
+            if (bottom) return SearchRegionHandle.Bottom;
+            return rectangle.Contains(point) ? SearchRegionHandle.Move : null;
+        }
+
+        public void Update(Point point)
+        {
+            point = new Point(Math.Clamp(point.X, 0, _imageWidth), Math.Clamp(point.Y, 0, _imageHeight));
+            if (_handle == SearchRegionHandle.Create)
+            {
+                Preview = new Rect(_origin, point);
+                return;
+            }
+            double dx = point.X - _origin.X;
+            double dy = point.Y - _origin.Y;
+            if (_handle == SearchRegionHandle.Move)
+            {
+                Preview = new Rect(Math.Clamp(_original.X + dx, 0, _imageWidth - _original.Width),
+                    Math.Clamp(_original.Y + dy, 0, _imageHeight - _original.Height), _original.Width, _original.Height);
+                return;
+            }
+            double left = _original.Left, right = _original.Right, top = _original.Top, bottom = _original.Bottom;
+            if (_handle is SearchRegionHandle.Left or SearchRegionHandle.TopLeft or SearchRegionHandle.BottomLeft)
+                left = Math.Clamp(left + dx, 0, right - 3);
+            if (_handle is SearchRegionHandle.Right or SearchRegionHandle.TopRight or SearchRegionHandle.BottomRight)
+                right = Math.Clamp(right + dx, left + 3, _imageWidth);
+            if (_handle is SearchRegionHandle.Top or SearchRegionHandle.TopLeft or SearchRegionHandle.TopRight)
+                top = Math.Clamp(top + dy, 0, bottom - 3);
+            if (_handle is SearchRegionHandle.Bottom or SearchRegionHandle.BottomLeft or SearchRegionHandle.BottomRight)
+                bottom = Math.Clamp(bottom + dy, top + 3, _imageHeight);
+            Preview = new Rect(new Point(left, top), new Point(right, bottom));
+        }
+
+        public Rect ToImageRectangle()
+        {
+            double left = Math.Clamp(Math.Floor(Preview.Left), 0, Math.Max(0, _imageWidth - 3));
+            double top = Math.Clamp(Math.Floor(Preview.Top), 0, Math.Max(0, _imageHeight - 3));
+            double right = Math.Clamp(Math.Ceiling(Preview.Right), left + 3, _imageWidth);
+            double bottom = Math.Clamp(Math.Ceiling(Preview.Bottom), top + 3, _imageHeight);
+            return new Rect(left, top, right - left, bottom - top);
+        }
+    }
 }

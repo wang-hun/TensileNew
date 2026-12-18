@@ -41,19 +41,28 @@ internal static class ShapeCircleRefiner
         IReadOnlyList<ShapeDetectionResult> matches, CancellationToken cancellationToken)
     {
         var refined = new ShapeDetectionResult[matches.Count];
-        Parallel.For(0, matches.Count, new ParallelOptions
+        int nextIndex = -1;
+        int workerCount = Math.Min(MaximumParallelCircleDetections, matches.Count);
+        Task[] workers = new Task[workerCount];
+        for (int worker = 0; worker < workerCount; worker++)
         {
-            MaxDegreeOfParallelism = Math.Min(MaximumParallelCircleDetections, matches.Count),
-            CancellationToken = cancellationToken
-        }, index =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var match = matches[index];
-            refined[index] = TryMeasureCircle(gray, match, cancellationToken, out var circle)
-                ? match with { Circle = circle }
-                : match;
-        });
+            workers[worker] = Task.Run(() =>
+            {
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int index = Interlocked.Increment(ref nextIndex);
+                    if (index >= matches.Count) return;
 
+                    var match = matches[index];
+                    refined[index] = TryMeasureCircle(gray, match, cancellationToken, out var circle)
+                        ? match with { Circle = circle }
+                        : match;
+                }
+            }, CancellationToken.None);
+        }
+
+        Task.WhenAll(workers).GetAwaiter().GetResult();
         return refined;
     }
 
@@ -94,14 +103,15 @@ internal static class ShapeCircleRefiner
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (regionWidth * scale < 16 || regionHeight * scale < 16) return null;
-        using var working = new Mat();
+        using var resized = new Mat();
+        Mat working = cropped;
         if (scale < 1)
         {
-            Cv2.Resize(cropped, working, new Size(
+            Cv2.Resize(cropped, resized, new Size(
                 (int)Math.Round(regionWidth * scale),
                 (int)Math.Round(regionHeight * scale)), interpolation: InterpolationFlags.Area);
+            working = resized;
         }
-        else cropped.CopyTo(working);
 
         using var blurred = new Mat();
         Cv2.MedianBlur(working, blurred, options.MedianKernel);
@@ -125,12 +135,9 @@ internal static class ShapeCircleRefiner
 
         var width = blurred.Width;
         var height = blurred.Height;
-        var grayPixels = new byte[checked(width * height)];
-        for (var row = 0; row < height; row++)
-            Marshal.Copy(blurred.Ptr(row), grayPixels, row * width, width);
         var seeds = new NativeCircle[128];
         var error = new StringBuilder(2048);
-        var count = FindEdCircles(grayPixels, width, height, width,
+        var count = FindEdCircles(blurred.Data, width, height, checked((int)blurred.Step()),
             minimumRadius, maximumRadius, seeds, seeds.Length, error, error.Capacity);
         cancellationToken.ThrowIfCancellationRequested();
         if (count < 0 || count > seeds.Length)
@@ -327,7 +334,7 @@ internal static class ShapeCircleRefiner
     }
 
     [DllImport("ShapeTemplateNative", EntryPoint = "ed_find_circles", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int FindEdCircles(byte[] pixels, int width, int height, int stride,
+    private static extern int FindEdCircles(IntPtr pixels, int width, int height, int stride,
         double minimumRadius, double maximumRadius, [Out] NativeCircle[] output, int capacity,
         StringBuilder error, int errorCapacity);
 }
