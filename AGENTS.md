@@ -32,7 +32,7 @@
 | 曲线 / 实时表格 / 回放 | `MainWindow.xaml.cs` → `InitializePlot()`、`LoadItems_ListChanged()`、`RenderPlayback()` | `LoadPlotController`、`TrialDataStore`、`PlotWindow` | `MainWindow/AGENTS.md`、`Services/AGENTS.md`、`Dialogs/AGENTS.md` |
 | 摄像头 | `MainWindow.xaml.cs` → `InitializeCameraPreview()`、`ApplySelectedCameraAsync()` | `CameraCaptureService`、选择 / 预览窗口 | `MainWindow/AGENTS.md`、`Services/AGENTS.md`、`Dialogs/AGENTS.md` |
 | 形状模板消费 | `MainWindow.xaml.cs` → `IShapeTemplateConsumer` | `ShapeTemplateConsumer` 模块会话接口；打开压缩包时 native readClass 还原模型一次，实时帧通过会话 `DetectBgra32` 内存传给 native match | `MainWindow/AGENTS.md`、`ShapeTemplateConsumer/AGENTS.md` |
-| 试验控制 / 二段速 / 复位 | `MainWindow.xaml.cs` → `StartTensile_Click()`、`Reset_Click()`、`SwitchToSecondStageAsync()` | `MainViewModel`、`DataAqc`、视觉服务 | `MainWindow/AGENTS.md`、`Models/AGENTS.md` |
+| 试验控制 / 位移二段速 / 复位 | `MainWindow.xaml.cs` → `StartTensile_Click()`、`Reset_Click()`、`OnDataCollectionStarted()`、`OnTwoStageLoadDataBatchChanged()` | `MainViewModel`、`DataAqc`、`NewVisionProcessingService` | `MainWindow/AGENTS.md`、`Models/AGENTS.md`、`Dialogs/AGENTS.md` |
 | 实时数据、算法整合、报告与回放导出 | `MainWindow.xaml.cs` → `SaveDataAndReportAsync()`、`SavePlaybackData_Click()` | `DisplacementResamplingService`、`TrialDataStore`、`TestReportService` | `MainWindow/AGENTS.md`、`Services/AGENTS.md` |
 | 配置 / 配方 | `MainViewModel.cs`、`Models/RAM.cs`、`SettingModel.cs`、`RecipeModel.cs` | Settings / recipe dialogs | `Models/AGENTS.md`、`Dialogs/AGENTS.md` |
 | PIN 隐藏入口 | `MainWindow.xaml.cs` → `LogoImage_MouseLeftButtonDown()` | `SettingsPinDialog` / `SettingsPinWindow`、离线导入服务 | `Dialogs/AGENTS.md`、`Services/AGENTS.md` |
@@ -413,24 +413,21 @@ dotnet build .\TensileNeW.csproj
 - 模板包新增独立 `recognition-options.json`，八项配置由形状模块校验并通过会话 `RecognitionOptions` 暴露；不与物理参数合并。角度/倍率范围及步长仅为训练快照，实际姿态以 `model.yml` 的 `poses` 为准；默认检测使用其中的最低相似度与去重阈值，显式检测选项整体覆盖。兼容旧两文件包（快照为 `null`，检测默认值 `60` / `0.3`）；新配置存在但无效时拒绝加载。字段约定见 `ShapeTemplateConsumer/shape-template-recognition-options.md`。
 - 每个形状模板匹配结果在模块内部将匹配框左、上、右、下各扩展 10 px，并逐段复用 DICE 标定页的 EDCircles 候选、两档缩放、默认参数、径向 Sobel 卡尺、最小二乘拟合及筛选逻辑；唯一识别差异是极性固定为白底黑圆（径向黑到白）。同一帧最多四个目标 ROI 在 UI 线程外并行执行，ED_Lib 的可变 NFA 查询缓存按线程隔离。`ShapeDetectionResult.Circle` 的圆心是对角线凸点，圆直径替代模板框宽度参与物理宽度比例计算。几何计算只按有效圆数量判断：忽略未测得圆的模板误识别，仅当有效圆恰好四个时计算，少于或多于四个都进入失败分支；不得以模板目标总数作为前置条件。圆拟合失败时保留模板框用于显示，不得回退到模板框中心或宽度。
 - 工业黑白相机实时识别在定时周期到达时只登记一次取帧请求，由随后到达的下一张 SDK 原始 MONO8 帧生成该周期的池化快照；仅该帧复制原始灰度字节，无请求时不分配识别帧，不转像素格式、不经 WPF 预览、不编码 PNG/BMP 或写盘。识别任务最多一个；周期到达时若上次识别仍在运行则直接跳过该周期，不取消当前识别、不排队、不补算。识别完成后下一个定时周期重新请求一张新帧；耗时超过周期只代表跳过期间周期，不是异常或丢弃当前识别结果。
-- 普通配方格式和普通配方生成逻辑不得修改。二段速是独立的新配方类型，使用 `IsTwoStageSpeed`、`FirstStageParameters` 和 `SecondStageParameters` 保存两套六参数；缺少这些字段的历史 JSON 必须继续按普通配方加载。
-- 二段速入口位于试验参数中“写入配置参数”按钮右侧。保存前显示配方名称及一段速、二段速两组六参数，初始值复制当前配方参数；配方列表用“二段速”气泡标签标识。
-- 二段速确认只能挂在 `DataAqc.DataCollectionEnded` 试验结束事件。必须由用户明确点击“是”后才切换二段速并开始后续试验；拒绝时不得写入二段速、调用压边或调用拉伸。
-- 二段速切换顺序固定为：写入二段速配方、调用“压边”、再调用“拉伸”。仅切换期间抑制自动保存和自动数据重置；采集、曲线、实时表格和数据库始终走原有路径，不得延迟或阻断。
-- 真实数据重置执行前，如果当前二段速试验已切换到第二段，必须先写回一段速参数；普通配方和旧流程保持原样。二段速标签和参数不得改写旧配方记录。
+- 普通配方格式和普通配方生成逻辑不得修改。当前位移二段速配方只序列化 `IsTwoStageSpeed`、`TwoStageSwitchDistance`、`SecondStageSpeed` 并共享普通配方参数；旧 `FirstStageParameters` / `SecondStageParameters` 仅保留源码并标记 `[JsonIgnore]`。缺少新字段的历史 JSON 必须继续按普通配方加载。
+- 二段速入口位于试验参数中“写入配置参数”按钮右侧，使用 `DisplacementTwoStageSpeedDialog` 收集配方名称、切换位移和切换后速度；配方列表只在 `HasValidTwoStageSpeedConfiguration` 为真时显示二段速标识。
+- 新二段速只在 `NewVisionProcessingService.IsEnabled` 为真时配置和执行。开始新试验时 `StartTensile_Click()` 必须先经 `EnsureDisplacementTwoStageFirstSpeedBeforeNewTrialAsync()` 通过 `MainViewModel.WriteSpeedAsync()` 写入第一段速度，再发送拉伸命令。
+- 一次试验边界由 `DataCollectionStarted` 到 `ChartCleared`（数据重置 / 完全复位）确定。`OnDataCollectionStarted()` 建立状态；`OnTrialDataCleared()` 使旧状态失效并恢复显示；`OnTwoStageLoadDataBatchChanged()` 只消费既有 `DataAqc.LoadDataBatchChanged` 50ms UI 批次，在任一点位移达到阈值时仅切换一次第二段速度。
+- 一次复位边界内，即使 M37 停止后再次启动，只要没有再次数据重置或完全复位仍属于同一次试验；第一速度只在下一次点击开始拉伸时写入，二段速度最多切换一次。`LoadDataBatchChanged` 必须在同批次 `DataCollectionEnded` 之前发布，以便最后一个批次仍能判断阈值。
+- 第二段速度写入必须统一走 `MainViewModel.WriteSpeedAsync()`（目标为 PLC `D404`“速度设定”）；写入成功后必须调用 `RefreshRecipeParametersAsync()` 回读 PLC 配方参数，并调用 `DisplayRecipeSpeed()` 刷新试验参数栏 UI。不得在 `DataAqc.Refresh()` 采样循环内加入配方或 UI 状态机。
+- 旧的确认式二段速流程源码保留但由 `LegacyTwoStageSpeedFlowEnabled = false` 固定关闭，不得重新接回 `DataCollectionEnded` 的旧确认 / 压边 / 拉伸链路。
 - 打包工具必须把新视觉包含标记写入 `Setting.json`，且不得仅依赖旧 `VisionModuleEnabled` 判断新视觉；安装器和 demo 不得把摄像头或旧视觉逻辑回流到新视觉模块。
-二段速状态机实现细则：
+位移二段速状态机实现细则：
 
-- 二段速确认必须使用产品现有 WPF 弹窗风格，不得调用 `System.Windows.MessageBox`，按钮文案固定使用中文“是/否”；编辑窗口的校验错误也必须在产品窗口内显示，不得弹系统英文提示。
-- 二段速状态必须至少区分普通状态、等待用户确认、切换一段到二段、二段执行中和切回一段；禁止用单个“二段已激活”布尔值代替这些阶段。
-- `DataAqc.DataCollectionEnded` 是二段速确认的唯一业务入口。确认窗口显示期间不得自动保存；用户选择“否”不得写二段参数、不得调用压边、不得调用拉伸。用户选择“是”后才允许按“写二段参数 → 压边 → 拉伸”的顺序执行。
-- 当前采集周期内一旦发生数据重置或完全复位，该周期后续停止不询问二段速；重置发生在确认窗口等待期间时立即关闭确认并作废结果。重置后恢复一段参数，下一次新的采集周期重新判断；未重置时用户选“否”不阻止下次采集停止再次询问。
-- 二段速切换期间必须暂存并恢复用户原有的自动数据重置复选框值。切换期间禁止自动数据重置和自动保存；二段执行结束后自动保存可以按原策略运行，真实数据重置前必须先写回一段参数。
-- 二段速是一次完整试验，一段和二段都必须实时采集、绘图和入库；一段结束时只暂停并询问是否进入二段，不得自动保存报告、表格或重置数据。释放拉伸请求的自动数据重置必须暂存到用户拒绝二段或二段结束之后，并等待自动保存流程结束后执行。用户手动数据重置仍是实际重置。
-- `TrialDataStore.ContinueNextCapture()` 仅在用户确认二段并写入参数后设置，使第二次 PLC 采集继续归入本次试验的数据库会话；切换失败或实际重置时取消。不得延迟 `EnqueuePoint`、消费者批次或曲线刷新。
-- 已成功写入二段参数后，试验参数栏显示对应的二段参数；真实重置并成功写回一段参数后恢复显示一段参数。显示使用运行时副本，不得把二段参数覆盖持久化的一段参数。
-- 二段速配方继续使用独立字段 `IsTwoStageSpeed`、`FirstStageParameters`、`SecondStageParameters`。普通配方 JSON、普通配方生成、普通配方写入和普通试验路径不得被改写；旧 JSON 缺少新字段时必须继续按普通配方处理。
-- 新增二段速窗口的布局必须使用固定的两列六行参数网格、现有按钮样式和主题资源；新增确认窗口不得改变主界面原有 Grid 的行列、间距或控件位置。
+- 二段速状态至少区分等待新试验、写入第一段、等待采集、已武装、切换中、第二段生效和本次不切换；不得用单个“二段已激活”布尔值代替这些阶段。
+- 位移阈值判断只在 UI 批次事件中进行，使用批次内任一点 `RealDistance >= TwoStageSwitchDistance`；切换任务用 generation 和状态校验防止复位、换配方或过期异步写入污染新试验。
+- 速度写入失败时本次试验进入不再切换状态并提示，不重复写入；下一次试验开始时重新写入第一段速度。
+- 数据重置 / 完全复位必须递增状态 generation、清理二段速运行状态并调用 `DisplayRecipeSpeed(null)` 恢复第一段显示；不得在复位事件中写速度。复位时允许在途第二段写入自然结束，但下一次开始必须先等待该任务，再写第一段速度，防止迟到的第二段速度覆盖第一段。
+- 新增二段速窗口布局使用现有主题和按钮样式，在固定尺寸内完整显示名称、切换位移、切换后速度、错误文本和操作按钮；窗口只做中文输入校验并返回配方，不操作 PLC、采集队列或持久化状态。
 
 ## 主项目跨分支编译输入隔离
 

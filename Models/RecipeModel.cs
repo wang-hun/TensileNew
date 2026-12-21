@@ -106,6 +106,8 @@ namespace TensileNeW.Models
                 TensileDistanceLimit = TensileDistanceLimit,
                 TensileForceLimit = TensileForceLimit,
                 IsTwoStageSpeed = IsTwoStageSpeed,
+                TwoStageSwitchDistance = TwoStageSwitchDistance,
+                SecondStageSpeed = SecondStageSpeed,
                 FirstStageParameters = FirstStageParameters?.Clone(),
                 SecondStageParameters = SecondStageParameters?.Clone()
             };
@@ -123,10 +125,58 @@ namespace TensileNeW.Models
         [JsonIgnore]
         public bool IsBuiltInRecipe { get; set; }
 
-        public bool IsTwoStageSpeed { get; set; }
+        private bool _isTwoStageSpeed;
+        public bool IsTwoStageSpeed
+        {
+            get => _isTwoStageSpeed;
+            set
+            {
+                if (SetProperty(ref _isTwoStageSpeed, value))
+                {
+                    OnPropertyChanged(nameof(HasValidTwoStageSpeedConfiguration));
+                }
+            }
+        }
 
+        private float _twoStageSwitchDistance;
+        public float TwoStageSwitchDistance
+        {
+            get => _twoStageSwitchDistance;
+            set
+            {
+                if (SetProperty(ref _twoStageSwitchDistance, value))
+                {
+                    OnPropertyChanged(nameof(HasValidTwoStageSpeedConfiguration));
+                }
+            }
+        }
+
+        private float _secondStageSpeed;
+        public float SecondStageSpeed
+        {
+            get => _secondStageSpeed;
+            set
+            {
+                if (SetProperty(ref _secondStageSpeed, value))
+                {
+                    OnPropertyChanged(nameof(HasValidTwoStageSpeedConfiguration));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public bool HasValidTwoStageSpeedConfiguration =>
+            IsTwoStageSpeed &&
+            float.IsFinite(TwoStageSwitchDistance) &&
+            TwoStageSwitchDistance > 0f &&
+            float.IsFinite(SecondStageSpeed) &&
+            SecondStageSpeed > 0f;
+
+        // 旧版二段速格式仅保留源码，运行时 JSON 不再读取或写入。
+        [JsonIgnore]
         public RecipeStageParameters? FirstStageParameters { get; set; }
 
+        [JsonIgnore]
         public RecipeStageParameters? SecondStageParameters { get; set; }
 
         /// <summary>

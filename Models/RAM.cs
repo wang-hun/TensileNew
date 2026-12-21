@@ -183,6 +183,7 @@ namespace TensileNeW.Models
             NormalizeUserRecipes();
 
             SettingModel.CurRecipeModel ??= BuiltInRecipes.FirstOrDefault()?.CloneForUser() ?? RecipeModel.CreateDefault("test1");
+            NormalizeTwoStageRecipe(SettingModel.CurRecipeModel);
 
             bool currentRecipeExists = SettingModel.RecipeModelS.Any(recipe =>
                 string.Equals(recipe.RecipeName, SettingModel.CurRecipeModel.RecipeName, StringComparison.Ordinal));
@@ -298,12 +299,30 @@ namespace TensileNeW.Models
             }
 
             var userRecipes = SettingModel.RecipeModelS.Where(recipe => !recipe.IsBuiltInRecipe).ToList();
+            foreach (RecipeModel recipe in SettingModel.RecipeModelS)
+            {
+                NormalizeTwoStageRecipe(recipe);
+            }
+
             if (userRecipes.Count == SettingModel.RecipeModelS.Count)
             {
                 return;
             }
 
             SettingModel.RecipeModelS = new BindingList<RecipeModel>(userRecipes);
+        }
+
+        private static void NormalizeTwoStageRecipe(RecipeModel recipe)
+        {
+            if (!recipe.HasValidTwoStageSpeedConfiguration)
+            {
+                recipe.IsTwoStageSpeed = false;
+                recipe.TwoStageSwitchDistance = 0f;
+                recipe.SecondStageSpeed = 0f;
+            }
+
+            recipe.FirstStageParameters = null;
+            recipe.SecondStageParameters = null;
         }
 
         private static BindingList<RecipeModel> LoadBuiltInRecipes()

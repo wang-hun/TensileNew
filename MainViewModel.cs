@@ -222,6 +222,17 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(DisplayedRecipe));
     }
 
+    public void DisplayRecipeSpeed(float? speed)
+    {
+        _activeStageRecipe = speed.HasValue && SelectedRecipe != null ? SelectedRecipe.CloneForUser() : null;
+        if (_activeStageRecipe != null && speed.HasValue)
+        {
+            _activeStageRecipe.Speed = speed.Value;
+        }
+
+        OnPropertyChanged(nameof(DisplayedRecipe));
+    }
+
     public CameraDeviceDescriptor? SelectedCameraDevice
     {
         get => _selectedCameraDevice;
@@ -428,6 +439,57 @@ public sealed class MainViewModel : ObservableObject
             return false;
         }
     }
+
+    public async Task<bool> WriteSpeedAsync(float speed)
+    {
+        if (!float.IsFinite(speed) || speed <= 0f || !IsPlcConnected())
+        {
+            return false;
+        }
+
+        try
+        {
+            return await Task.Run(() =>
+            {
+                DataAqc.plc.WriteFloat(Address("速度设定"), speed);
+                return NearlyEqual(DataAqc.plc.ReadFloat(Address("速度设定")), speed, 0.001f);
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "速度设定写入失败：{0}", speed);
+            return false;
+        }
+    }
+
+    public async Task<bool> RefreshRecipeParametersAsync()
+    {
+        if (!IsPlcConnected())
+        {
+            return false;
+        }
+
+        try
+        {
+            float[] values = await Task.Run(() =>
+                DataAqc.plc.ReadFloats(Address("冲程压边力设定"), 16));
+
+            _variables["冲程压边力设定"].CurrentValue = values[0].ToString("F3");
+            _variables["闭环压边力设定"].CurrentValue = values[1].ToString("F3");
+            _variables["速度设定"].CurrentValue = values[2].ToString("F3");
+            _variables["拉伸位移上限"].CurrentValue = values[6].ToString("F3");
+            _variables["停机比例设定"].CurrentValue = values[8].ToString("F3");
+            _variables["拉伸力上限"].CurrentValue = values[9].ToString("F3");
+            _variables["停机延时设定"].CurrentValue =
+                ((ushort)(BitConverter.SingleToInt32Bits(values[5]) & 0xFFFF)).ToString();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "二段速切换后读取配方参数失败");
+            return false;
+        }
+    }
     public bool AddRecipe(string name, RecipeModel? templateRecipe = null)
     {
         name = name.Trim();
@@ -499,6 +561,8 @@ public sealed class MainViewModel : ObservableObject
         target.TensileDistanceLimit = source.TensileDistanceLimit;
         target.TensileForceLimit = source.TensileForceLimit;
         target.IsTwoStageSpeed = source.IsTwoStageSpeed;
+        target.TwoStageSwitchDistance = source.TwoStageSwitchDistance;
+        target.SecondStageSpeed = source.SecondStageSpeed;
         target.FirstStageParameters = source.FirstStageParameters?.Clone();
         target.SecondStageParameters = source.SecondStageParameters?.Clone();
     }

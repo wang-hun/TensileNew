@@ -16,7 +16,7 @@
 | 曲线和表格 | `../MainWindow.xaml.cs` | `InitializePlot()`、`ResetPlot()`、`RefreshPlot()`、`OpenPlotWindow()`、`LoadItems_ListChanged()`、`ScrollMainLoadDataToLatest()` | `LoadPlotController` 是绘图状态所有者；禁止主窗体绕过控制器管理曲线系列 |
 | 摄像头预览 | `../MainWindow.xaml.cs` | `InitializeCameraPreview()`、`InitializeCameraAfterMainWindowShownAsync()`、`ApplySelectedCameraAsync()`、`ReleaseCameraInBackground()`、`ConfigureVisionCameraPanel()`、`SetAnalysisMode()` | WinRT 与工业 SDK 为两条独立相机服务；曲线 / 相机页签只切换内容显示，不依赖新视觉开关；窗口关闭时释放两条服务；详见 `../Services/AGENTS.md` |
 | 试验控制 / 复位 | `../MainWindow.xaml.cs` | `StartTensile_Click()`、`Stop_Click()`、`Reset_Click()`、`PerformDataResetAsync()`、`OnTrialDataCleared()` | PLC 命令交给 `MainViewModel`；二段速状态转换保持在窗口协调层 |
-| 二段速 | `../MainWindow.xaml.cs` | `TwoStageSpeed_Click()`、`SwitchToSecondStageAsync()`、`SwitchToFirstStageAsync()`、`ShowTwoStagePrompt()`、`RestoreTwoStageAutoResetSetting()` | 检查自动复位、序列号和采集结束自动保存交互 |
+| 位移二段速 | `../MainWindow.xaml.cs` | `TwoStageSpeed_Click()`、`StartTensile_Click()`、`OnDataCollectionStarted()`、`OnTwoStageLoadDataBatchChanged()`、`EnsureDisplacementTwoStageFirstSpeedBeforeNewTrialAsync()`、`SwitchDisplacementTwoStageSpeedAsync()`、`OnTrialDataCleared()` | 新配方只在 `NewVisionProcessingService.IsEnabled` 时执行；开始前写第一段速度；消费既有 50ms `LoadDataBatchChanged` 批次达到位移阈值后写第二段速度；切换后回读配方并刷新 UI；复位清理状态。旧确认式 `SwitchToSecondStageAsync()` 等源码由 `LegacyTwoStageSpeedFlowEnabled = false` 隔离 |
 | 配方与设置 | `../MainWindow.xaml.cs` | `WriteRecipe_Click()`、`AddRecipe_Click()`、`DeleteRecipe_Click()`、`SaveSettings_Click()` | 写入和持久化归 `MainViewModel` / `RAM` |
 | 实时数据保存和报告 | `../MainWindow.xaml.cs` | `SaveDataAndReportAsync()`、`OnDataCollectionEnded()`、`RunAutomaticSaveAsync()`、`SaveTestReportToFile()` | 快照、后台等待窗、试用次数、算法整合和报告约束见根索引及 `../Services/AGENTS.md` |
 | 回放 | `../MainWindow.xaml.cs` | `RefreshPlaybackTrialsAsync()`、`RenderPlayback()`、`SavePlaybackData_Click()`、`SavePlaybackReport_Click()` | 读取 `TrialDataStore`；回放与实时采集不得混用状态 |
@@ -27,4 +27,7 @@
 - `MainWindow.xaml` 的事件名必须仍能在任意 `MainWindow` partial 中找到；移动事件处理器时核验 XAML 绑定。
 - partial 之间共享字段会形成隐式耦合。只有同一 UI 生命周期 / 状态域才放在同一个 partial；跨域协作优先提取 `Services/` 服务并通过参数、事件或接口连接。
 - 不要把 PLC 通信、采样循环、持久化算法复制进 code-behind。责任分别属于 `MainViewModel`、`DataAqc`、`TrialDataStore` 和对应服务。
+- 位移二段速状态机属于窗口协调层：`StartTensile_Click()` 先调用 `MainViewModel.WriteSpeedAsync()` 写第一段；`OnDataCollectionStarted()` 建立当前试验边界；`OnTwoStageLoadDataBatchChanged()` 只消费既有 UI 批次并在位移达到阈值后触发一次切换；`OnTrialDataCleared()` 使旧异步任务失效并恢复第一段显示。不得在 `DataAqc` 采样循环加入二段速逻辑。
+- 第二段速度写入成功后必须调用 `MainViewModel.RefreshRecipeParametersAsync()` 回读 PLC，并调用 `DisplayRecipeSpeed()` 刷新试验参数栏一次；写入失败不得重复切换。
+- `LoadDataBatchChanged` 必须先于同批次 `DataCollectionEnded` 发布；没有 `ChartCleared` 的 M37 停止 / 再启动不创建新快照、不重写第一段速度。复位时 generation 使旧异步结果失效，在途第二段写入结束后下一次开始必须先等待它再写第一段。
 - 窄范围验证：`dotnet build .\TensileNeW.csproj`。网络、试验控制、采集结束与自动保存变更逐项核对对应模块约束。

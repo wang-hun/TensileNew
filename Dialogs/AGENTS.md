@@ -10,6 +10,7 @@
 | 曲线设置 / 清理 | `ChartSettingsWindow.xaml.cs`、`CurveFilterWindow.xaml.cs`、`ClearPlotConfirmDialog.xaml.cs` | 设置值、用户确认 | 窗口传入对应 `LoadPlotController`，遵循 `../Services/AGENTS.md` |
 | 公式2修正系数 | `../MainWindow.xaml`、`../MainWindow.xaml.cs`、`Reference2CorrectionFactorWindow.xaml(.cs)` | 主窗口“变量”页中的“设置α”按钮打开系数弹窗并返回确认值 | `VariableWindow` 仅显示变量列表；`MainWindow` 更新相机面板并通过设置模型保存到 `Setting.json` |
 | 配方确认 / 命名 | `RecipeConfirmDialog.xaml.cs`、`RecipeNameDialog.xaml.cs` | 确认 / 命名结果事件 | MainWindow 交给 `MainViewModel` 执行写入 |
+| 位移二段速配方 | `../DisplacementTwoStageSpeedDialog.xaml`、`../DisplacementTwoStageSpeedDialog.xaml.cs` | 配方名称、切换位移、切换后速度输入校验并返回 `RecipeModel` | 只复用当前配方普通参数并设置 `IsTwoStageSpeed`、`TwoStageSwitchDistance`、`SecondStageSpeed`；固定窗口内完整显示三项输入、错误文本和按钮；不操作 PLC、采集队列或直接持久化；旧确认式窗口不进入运行路径 |
 | 相机选择 | `CameraSelectionWindow.xaml.cs` | 设备选择事件 | MainWindow 交给 `CameraCaptureService` |
 | 回放和数据 | `LoadDataWindow.xaml.cs`、`PlotWindow.xaml.cs`、`VariableWindow.xaml.cs` | 展示 / 用户交互 | 数据源分别由 TrialDataStore、LoadPlotController、DataAqc 提供 |
 
