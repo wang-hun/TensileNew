@@ -33,8 +33,9 @@ internal static class Program
 
                 PackageMode packageMode = AskPackageMode();
                 bool newVisionProcessingIncluded = AskNewVisionProcessingEnabled();
+                string cameraBrand = AskCameraBrand();
                 string? templatePackagePath = AskShapeTemplatePackagePath();
-                PackageExternalProject(defaultProjectPath, defaultConfiguration, defaultOutputRoot, packageMode, newVisionProcessingIncluded, templatePackagePath);
+                PackageExternalProject(defaultProjectPath, defaultConfiguration, defaultOutputRoot, packageMode, newVisionProcessingIncluded, cameraBrand, templatePackagePath);
                 return 0;
             }
 
@@ -42,7 +43,7 @@ internal static class Program
             {
                 if (args.Length < 4)
                 {
-                    Console.Error.WriteLine("Usage: Builder pack <project-path> <configuration> <output-root> [Y|N] [1|2] [Y|N] [template-package-path|-]");
+                    Console.Error.WriteLine("Usage: Builder pack <project-path> <configuration> <output-root> [Y|N] [1|2] [Y|N] [1|2] [template-package-path|-]");
                     return 1;
                 }
 
@@ -52,10 +53,11 @@ internal static class Program
                 bool newVisionProcessingIncluded = args.Length >= 7
                     ? ParseNewVisionProcessingEnabled(args[6])
                     : AskNewVisionProcessingEnabled();
-                string? templatePackagePath = args.Length >= 8
-                    ? ParseShapeTemplatePackagePath(args[7])
+                string cameraBrand = args.Length >= 8 ? ParseCameraBrand(args[7]) : AskCameraBrand();
+                string? templatePackagePath = args.Length >= 9
+                    ? ParseShapeTemplatePackagePath(args[8])
                     : AskShapeTemplatePackagePath();
-                PackageExternalProject(args[1], args[2], args[3], packageMode, newVisionProcessingIncluded, templatePackagePath);
+                PackageExternalProject(args[1], args[2], args[3], packageMode, newVisionProcessingIncluded, cameraBrand, templatePackagePath);
                 return 0;
             }
 
@@ -69,7 +71,7 @@ internal static class Program
         }
     }
 
-    private static void PackageExternalProject(string projectPath, string configuration, string outputRoot, PackageMode packageMode, bool newVisionProcessingIncluded, string? templatePackagePath)
+    private static void PackageExternalProject(string projectPath, string configuration, string outputRoot, PackageMode packageMode, bool newVisionProcessingIncluded, string cameraBrand, string? templatePackagePath)
     {
         if (templatePackagePath is not null)
         {
@@ -106,23 +108,32 @@ internal static class Program
         DeleteDirectoryIfExists(packageDirectory);
         Directory.CreateDirectory(packageDirectory);
 
-        Console.WriteLine($"Publishing {projectPath}");
-        RunProcess(
-            "dotnet",
-            $"publish --nologo {Quote(projectPath)} -c {Quote(configuration)} -r {Quote(DefaultRuntimeIdentifier)} --self-contained true " +
-            "-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true " +
-            $"-p:DebugType=None -p:DebugSymbols=false -o {Quote(packageDirectory)}");
+        string intermediateDirectory = Path.Combine(outputRoot, ".sdk-build");
+        try
+        {
+            Console.WriteLine($"Publishing {projectPath} with the {cameraBrand} camera SDK");
+            RunProcess(
+                "dotnet",
+                $"publish --nologo {Quote(projectPath)} -c {Quote(configuration)} -r {Quote(DefaultRuntimeIdentifier)} --self-contained true " +
+                "-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true " +
+                $"-p:DebugType=None -p:DebugSymbols=false -p:CameraSdkBrand={cameraBrand} -p:BaseIntermediateOutputPath={Quote(intermediateDirectory + "/")} -o {Quote(packageDirectory)}");
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(intermediateDirectory);
+        }
 
         DeleteNonWindowsRuntimes(packageDirectory);
         DeleteUnneededPublishArtifacts(packageDirectory);
         EnsureSingleFileLayout(packageDirectory, assemblyName);
+        EnsureCameraSdkLayout(packageDirectory, cameraBrand);
         CopyManualsDirectory(packageDirectory);
         CopyDacuExecutable(packageDirectory);
         CopyShapeTemplatePackage(packageDirectory, templatePackagePath);
         DeleteUnneededPublishArtifacts(packageDirectory);
         WriteStartupScript(packageDirectory, assemblyName);
         EnsureStartupScriptExists(packageDirectory, assemblyName);
-        WriteNewVisionProcessingSetting(packageDirectory, newVisionProcessingIncluded);
+        WriteNewVisionProcessingSetting(packageDirectory, newVisionProcessingIncluded, cameraBrand);
         TrialPackageConfiguration.Write(
             Path.Combine(packageDirectory, TrialPackageConfiguration.FileName),
             packageMode switch
@@ -135,6 +146,25 @@ internal static class Program
 
         Console.WriteLine($"Packaged external project to {packageDirectory}");
     }
+
+    private static string AskCameraBrand()
+    {
+        while (true)
+        {
+            Console.Write("选择本版本绑定的相机品牌：1. 华睿 2. 大恒 (1/2): ");
+            string? choice = Console.ReadLine()?.Trim();
+            if (choice is null) throw new EndOfStreamException("控制台输入已关闭。");
+            if (choice is "1" or "2") return ParseCameraBrand(choice);
+            Console.WriteLine("请输入 1 或 2。");
+        }
+    }
+
+    private static string ParseCameraBrand(string choice) => choice.Trim() switch
+    {
+        "1" => "MVS",
+        "2" => "Daheng",
+        _ => throw new ArgumentException("相机品牌只能选择 1 或 2。", nameof(choice))
+    };
 
     private static string? AskShapeTemplatePackagePath()
     {
@@ -205,7 +235,7 @@ internal static class Program
         _ => throw new ArgumentException("新视觉处理模块选择必须是 Y 或 N。", nameof(choice))
     };
 
-    private static void WriteNewVisionProcessingSetting(string packageDirectory, bool enabled)
+    private static void WriteNewVisionProcessingSetting(string packageDirectory, bool enabled, string cameraBrand)
     {
         string settingPath = Path.Combine(packageDirectory, "Setting.json");
         JsonObject settings;
@@ -219,6 +249,12 @@ internal static class Program
         }
         settings.Remove("VisionModuleEnabled");
         settings["NewVisionProcessingIncluded"] = enabled;
+        if (!string.Equals(settings["VisionCameraBrand"]?.GetValue<string>(), cameraBrand, StringComparison.Ordinal))
+        {
+            settings.Remove("VisionCameraDeviceId");
+            settings.Remove("VisionCameraDeviceName");
+        }
+        settings["VisionCameraBrand"] = cameraBrand;
         File.WriteAllText(settingPath, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
@@ -326,6 +362,23 @@ internal static class Program
         {
             throw new InvalidOperationException(
                 "Single-file publish left loose DLL(s) at the package root: " + string.Join(", ", strayDlls));
+        }
+    }
+
+    private static void EnsureCameraSdkLayout(string packageDirectory, string cameraBrand)
+    {
+        string otherBrand = cameraBrand == "MVS" ? "Daheng" : "MVS";
+        string otherSdkPath = Path.Combine(packageDirectory, "CameraSdk", otherBrand);
+        string nativeSdkPath = Path.Combine(packageDirectory, "CameraSdk", cameraBrand, "Native");
+        if (Directory.Exists(otherSdkPath))
+            throw new InvalidOperationException("发布包混入了另一品牌的相机 SDK：" + otherSdkPath);
+        if (Directory.Exists(nativeSdkPath))
+            throw new InvalidOperationException("发布包不应包含相机供应商原生运行库：" + nativeSdkPath);
+        foreach (string sdkAssembly in new[] { "MVSDK_Net.dll", "GxIAPINET.dll" })
+        {
+            string looseSdkAssembly = Path.Combine(packageDirectory, sdkAssembly);
+            if (File.Exists(looseSdkAssembly))
+                throw new InvalidOperationException("单文件发布不应在包根目录散落相机 SDK：" + looseSdkAssembly);
         }
     }
 

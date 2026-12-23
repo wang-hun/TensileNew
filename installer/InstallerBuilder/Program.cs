@@ -23,8 +23,9 @@ internal static class Program
             string repositoryRoot = FindRepositoryRoot();
             PackageMode packageMode = AskPackageMode();
             bool newVisionProcessingIncluded = AskNewVisionProcessingEnabled();
+            string cameraChoice = AskCameraBrand();
             string? templatePackagePath = AskShapeTemplatePackagePath();
-            PackageInstaller(repositoryRoot, packageMode, newVisionProcessingIncluded, templatePackagePath);
+            PackageInstaller(repositoryRoot, packageMode, newVisionProcessingIncluded, cameraChoice, templatePackagePath);
             return 0;
         }
         catch (Exception ex)
@@ -34,7 +35,7 @@ internal static class Program
         }
     }
 
-    private static void PackageInstaller(string repositoryRoot, PackageMode packageMode, bool newVisionProcessingIncluded, string? templatePackagePath)
+    private static void PackageInstaller(string repositoryRoot, PackageMode packageMode, bool newVisionProcessingIncluded, string cameraChoice, string? templatePackagePath)
     {
         string mainProjectPath = Path.Combine(repositoryRoot, "TensileNeW.csproj");
         string builderProjectPath = Path.Combine(repositoryRoot, "builder", "Builder", "Builder.csproj");
@@ -65,7 +66,7 @@ internal static class Program
             RunProcess(
                 "dotnet",
                 $"exec {Quote(builderDllPath)} pack " +
-                $"{Quote(mainProjectPath)} Release {Quote(payloadRoot)} {GetBuilderPackageArguments(packageMode)} {(newVisionProcessingIncluded ? "Y" : "N")} " +
+                $"{Quote(mainProjectPath)} Release {Quote(payloadRoot)} {GetBuilderPackageArguments(packageMode)} {(newVisionProcessingIncluded ? "Y" : "N")} {cameraChoice} " +
                 $"{Quote(templatePackagePath ?? "-")}");
 
             EnsurePayloadFileExists(payloadRoot, DacuExecutableName);
@@ -94,6 +95,18 @@ internal static class Program
         finally
         {
             DeleteDirectoryIfExists(workingRoot);
+        }
+    }
+
+    private static string AskCameraBrand()
+    {
+        while (true)
+        {
+            Console.Write("选择本版本绑定的相机品牌：1. 华睿 2. 大恒 (1/2): ");
+            string? answer = Console.ReadLine()?.Trim();
+            if (answer is null) throw new EndOfStreamException("控制台输入已关闭。");
+            if (answer is "1" or "2") return answer;
+            Console.WriteLine("请输入 1 或 2。");
         }
     }
 

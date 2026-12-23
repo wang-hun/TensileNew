@@ -36,8 +36,8 @@
 | 实时数据、算法整合、报告与回放导出 | `MainWindow.xaml.cs` → `SaveDataAndReportAsync()`、`SavePlaybackData_Click()` | `DisplacementResamplingService`、`TrialDataStore`、`TestReportService` | `MainWindow/AGENTS.md`、`Services/AGENTS.md` |
 | 配置 / 配方 | `MainViewModel.cs`、`Models/RAM.cs`、`SettingModel.cs`、`RecipeModel.cs` | Settings / recipe dialogs | `Models/AGENTS.md`、`Dialogs/AGENTS.md` |
 | PIN 隐藏入口 | `MainWindow.xaml.cs` → `LogoImage_MouseLeftButtonDown()` | `SettingsPinDialog` / `SettingsPinWindow`、离线导入服务 | `Dialogs/AGENTS.md`、`Services/AGENTS.md` |
-| 产品发布 / 绿色包 | `builder/Builder` | 主项目 publish、启动脚本、内容断言 | `builder/AGENTS.md` |
-| 安装器 | `installer/InstallerBuilder` → `installer/Installer` | 临时 payload、独立部署 EXE | `installer/AGENTS.md` |
+| 产品发布 / 绿色包 | `builder/Builder` | 主项目 publish、单品牌相机 SDK 选择、启动脚本、内容断言 | `builder/AGENTS.md` |
+| 安装器 | `installer/InstallerBuilder` → `installer/Installer` | 临时 payload、相机品牌透传、独立部署 EXE | `installer/AGENTS.md` |
 | 独立示例 | `demo/Demo.csproj` | demo 自有页面、服务和资源 | `demo/AGENTS.md`；不属于产品 |
 
 ## 主窗口拆分图
@@ -371,7 +371,7 @@ dotnet build .\TensileNeW.csproj
 
 摄像头采集和 UI 刷新必须保持异步，不要在 UI 线程同步等待 `MediaCapture.InitializeAsync()`、`MediaFrameReader.StartAsync()` 或帧读取。摄像头连接失败不能影响 `DataAqc.Refresh()`、PLC 自动重连、曲线刷新和试验数据采集。
 
-工业相机 SDK 接入位于 `Services/VisionCameraContracts.cs`、`VisionCameraSdkSelection.cs`、`MvsCameraSdkService.cs`、`DahengCameraSdkService.cs`，供应商托管 SDK 放在 `CameraSdk/MVS/` 与 `CameraSdk/Daheng/`。`App.Application_Startup()` 解析 `SettingModel.VisionCameraBrand` 并创建唯一服务实例，`MainWindow` 负责释放；主页曲线区域的 `Controls/VisionCameraPanel` 负责设备刷新 / 连接、曝光与增益、实时采集、图像缩放平移、单张 / 连续图片保存及保存目录。其品牌、设备、参数和保存偏好独立保存在 `Setting.json` 的 `VisionCamera*` 字段。修改 SDK 帧回调、线程、native 图像保存或服务释放时，保持 UI 与 SDK 调用异步，禁止同一服务重复创建或遗漏释放。
+工业相机 SDK 接入位于 `Services/VisionCameraContracts.cs`、`VisionCameraSdkSelection.cs`、`MvsCameraSdkService.cs`、`DahengCameraSdkService.cs`，供应商托管 SDK 放在 `CameraSdk/MVS/` 与 `CameraSdk/Daheng/`。每个产品版本只绑定一个相机品牌，只编译并携带对应的托管 SDK；builder / InstallerBuilder 必须询问华睿或大恒并把选择传入 `CameraSdkBrand`，写入 `Setting.json` 的 `VisionCameraBrand`。供应商原生运行库由目标机安装，不得把两个品牌 SDK 或原生运行库一起打进产品。`App.Application_Startup()` 解析 `SettingModel.VisionCameraBrand` 并创建唯一服务实例，`MainWindow` 负责释放；主页曲线区域的 `Controls/VisionCameraPanel` 负责设备刷新 / 连接、曝光与增益、实时采集、图像缩放平移、单张 / 连续图片保存及保存目录。其品牌、设备、参数和保存偏好独立保存在 `Setting.json` 的 `VisionCamera*` 字段。修改 SDK 帧回调、线程、native 图像保存或服务释放时，保持 UI 与 SDK 调用异步，禁止同一服务重复创建或遗漏释放。
 
 工业相机面板不依赖“新视觉”运行开关；其连接、预览和人工保存可独立于 PLC 运行。不得把 TCP/HTTP 视觉软件接口、识别程序宿主、缺陷窗、缺陷结果、试验中自动识别 / 停机或二段速识别编入此接入链路。图像保存由 `VisionImageSaveQueue` 后台串行写盘；命名不得依赖试验开始事件或试验识别状态。
 
