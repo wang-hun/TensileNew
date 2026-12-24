@@ -191,16 +191,13 @@ internal static class ShapeCircleRefiner
 
         foreach (var points in new[] { brightPoints, darkPoints })
         {
-            if (points.Count < sampleCount * 0.6 ||
-                !TryFitPoints(points, out var fittedX, out var fittedY, out var fittedRadius, out var residual)) continue;
+            if (points.Count < sampleCount * 0.5 ||
+                !TryFitCircleWithTrimmedOutliers(points, sampleCount, out var inliers,
+                    out var fittedX, out var fittedY, out var fittedRadius, out var residual)) continue;
 
-            var inliers = points.Where(point => Math.Abs(
-                Math.Sqrt(Math.Pow(point.X - fittedX, 2) + Math.Pow(point.Y - fittedY, 2)) - fittedRadius)
-                <= Math.Max(2, fittedRadius * 0.05)).ToList();
-            if (inliers.Count < sampleCount * 0.6 ||
-                !TryFitPoints(inliers, out fittedX, out fittedY, out fittedRadius, out residual) ||
+            if (inliers.Count < sampleCount * 0.5 ||
                 fittedRadius < minimumRadius || fittedRadius > maximumRadius ||
-                residual > Math.Max(1.5, fittedRadius * 0.04) ||
+                residual > Math.Max(2.5, fittedRadius * 0.06) ||
                 !HasAngularCoverage(inliers, fittedX, fittedY) ||
                 Math.Abs(fittedX - originX) > tolerance ||
                 Math.Abs(fittedY - originY) > tolerance ||
@@ -219,6 +216,57 @@ internal static class ShapeCircleRefiner
         return score > 0;
     }
 
+    private static bool TryFitCircleWithTrimmedOutliers(
+        IReadOnlyList<(double X, double Y)> points, int sampleCount,
+        out List<(double X, double Y)> inliers,
+        out double centerX, out double centerY, out double radius, out double residual)
+    {
+        inliers = points.ToList();
+        centerX = centerY = radius = residual = 0;
+        if (inliers.Count < sampleCount * 0.5 ||
+            !TryFitPoints(inliers, out centerX, out centerY, out radius, out residual)) return false;
+
+        // A single locally flattened arc is a structured outlier, not a reason to
+        // discard the whole circle. Refit after removing only the worst residuals;
+        // keep at least half of the 96 radial samples so a large valid arc remains
+        // sufficient to determine a stable center.
+        int minimumInliers = (int)Math.Ceiling(sampleCount * 0.5);
+        int targetInliers = Math.Max(minimumInliers,
+            (int)Math.Ceiling(points.Count * 0.7));
+        for (int iteration = 0; iteration < 3; iteration++)
+        {
+            double currentCenterX = centerX;
+            double currentCenterY = centerY;
+            double currentRadius = radius;
+            var residuals = inliers
+                .Select(point => (Point: point, Residual: Math.Abs(
+                    Math.Sqrt(Math.Pow(point.X - currentCenterX, 2) +
+                              Math.Pow(point.Y - currentCenterY, 2)) - currentRadius)))
+                .OrderBy(value => value.Residual)
+                .ToList();
+            if (residuals.Count <= targetInliers) break;
+
+            double median = residuals[residuals.Count / 2].Residual;
+            var deviations = residuals
+                .Select(value => Math.Abs(value.Residual - median))
+                .OrderBy(value => value)
+                .ToArray();
+            double mad = deviations[deviations.Length / 2];
+            double residualLimit = Math.Max(2.5,
+                Math.Max(radius * 0.06, median + mad * 3));
+            var next = residuals
+                .Where(value => value.Residual <= residualLimit)
+                .Select(value => value.Point)
+                .ToList();
+            if (next.Count < minimumInliers || next.Count == inliers.Count) break;
+            inliers = next;
+            if (!TryFitPoints(inliers, out centerX, out centerY, out radius, out residual)) return false;
+        }
+
+        return inliers.Count >= minimumInliers &&
+            TryFitPoints(inliers, out centerX, out centerY, out radius, out residual);
+    }
+
     private static bool HasAngularCoverage(IReadOnlyList<(double X, double Y)> points,
         double centerX, double centerY)
     {
@@ -231,7 +279,7 @@ internal static class ShapeCircleRefiner
             occupied[Math.Clamp(index, 0, sectors - 1)] = true;
         }
 
-        return occupied.Count(value => value) >= 9;
+        return occupied.Count(value => value) >= 8;
     }
 
     private static bool TryFindEdge(Mat gradientX, Mat gradientY, double originX, double originY,
