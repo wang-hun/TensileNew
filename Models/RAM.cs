@@ -235,6 +235,20 @@ namespace TensileNeW.Models
             {
                 SettingModel.GeometryExpansionPercent = SettingModel.DefaultGeometryExpansionPercent;
             }
+            if (!double.IsFinite(SettingModel.VisionCameraSearchRegionX) ||
+                !double.IsFinite(SettingModel.VisionCameraSearchRegionY) ||
+                !double.IsFinite(SettingModel.VisionCameraSearchRegionWidth) ||
+                !double.IsFinite(SettingModel.VisionCameraSearchRegionHeight) ||
+                SettingModel.VisionCameraSearchRegionX < 0 || SettingModel.VisionCameraSearchRegionY < 0 ||
+                SettingModel.VisionCameraSearchRegionWidth <= 0 || SettingModel.VisionCameraSearchRegionHeight <= 0 ||
+                SettingModel.VisionCameraSearchRegionX + SettingModel.VisionCameraSearchRegionWidth > 1 + 1e-9 ||
+                SettingModel.VisionCameraSearchRegionY + SettingModel.VisionCameraSearchRegionHeight > 1 + 1e-9)
+            {
+                SettingModel.VisionCameraSearchRegionX = SettingModel.DefaultVisionCameraSearchRegionX;
+                SettingModel.VisionCameraSearchRegionY = SettingModel.DefaultVisionCameraSearchRegionY;
+                SettingModel.VisionCameraSearchRegionWidth = SettingModel.DefaultVisionCameraSearchRegionWidth;
+                SettingModel.VisionCameraSearchRegionHeight = SettingModel.DefaultVisionCameraSearchRegionHeight;
+            }
             SettingModel.AnnotationName ??= string.Empty;
             SettingModel.AnnotationContent ??= string.Empty;
             SettingModel.VisionDeviceIp ??= "127.0.0.1";

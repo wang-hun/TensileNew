@@ -264,6 +264,21 @@ public partial class MainWindow : Window
             _viewModel.Setting.GeometryExpansionPercent = expansionPercent;
             _viewModel.SaveSettings();
         });
+        VisionCameraPanel.SetSearchRegionPreferences(
+            _viewModel.Setting.VisionCameraSearchRegionEnabled,
+            _viewModel.Setting.VisionCameraSearchRegionX,
+            _viewModel.Setting.VisionCameraSearchRegionY,
+            _viewModel.Setting.VisionCameraSearchRegionWidth,
+            _viewModel.Setting.VisionCameraSearchRegionHeight,
+            (enabled, x, y, width, height) =>
+            {
+                _viewModel.Setting.VisionCameraSearchRegionEnabled = enabled;
+                _viewModel.Setting.VisionCameraSearchRegionX = x;
+                _viewModel.Setting.VisionCameraSearchRegionY = y;
+                _viewModel.Setting.VisionCameraSearchRegionWidth = width;
+                _viewModel.Setting.VisionCameraSearchRegionHeight = height;
+                _viewModel.SaveSettings();
+            });
         if (_visionCameraService is null)
         {
             VisionCameraPanel.SetUnavailable(string.IsNullOrWhiteSpace(_cameraSdkError)

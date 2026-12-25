@@ -27,6 +27,8 @@ foreach (var target in targets)
 通用兼容入口 `IShapeTemplateSession.DetectBgra32(...)` 可直接传入 BGRA32 像素缓冲区、宽高和行步长，并调用 native `shape_match_bgra32` / `Detector::match()`；该入口不经过 C# 八方向响应图算法、不重新读取模板、不调用 `shape_create()`。native matcher 按自身算法为当前帧计算匹配响应；被缓存复用的是已还原的稳定模板特征金字塔。
 工业黑白相机实时识别使用 `IShapeTemplateSession.DetectGray8(...)`：定时周期到达后只向 SDK 采集循环挂起一次快照请求；下一张 SDK MONO8 帧到达时，只把原始行字节复制到池化缓冲区并保留原始行步长，再交给 native `shape_match_gray8` / `Detector::match()`。没有请求的帧不分配识别缓冲区；SDK 非 MONO8 时明确报错，不暗中转格式。预览仅由 SDK 当前帧生成独立 WPF Gray8 位图，识别不从位图取数、不做 BGRA 转换、图片编码或磁盘中转。一次最多运行一个识别任务；新周期遇到待取帧或在途任务直接跳过，不排队、不取消当前任务、不丢弃其完成结果。任务完成后只在后续周期请求新帧。模型只在打开模板包时由 `readClass()` 还原一次，实时帧不会重新学习或训练。
 
+工业相机面板可用矩形遮罩限制模板搜索区域。遮罩是否启用及其归一化位置、大小由主程序保存到 `Setting.json`，因此重启或相机分辨率变化后仍按相同比例恢复；持久化不进入本模块。圆环沿用始终按两条对角线划分四区：启用遮罩时使用遮罩矩形，未启用时以整个相机画面作为虚拟矩形。每区当前帧恰有一个圆时更新该区缓存，当前帧缺圆时沿用该区上次圆；切换遮罩状态或修改遮罩范围会清空旧分区缓存，避免不同坐标分区之间串用。
+
 新压缩包包含根目录中的 `model.yml`、`parameters.json` 和独立的 `recognition-options.json`，也兼容只有前两个文件的旧包；不接受其他条目。物理宽度、像元尺寸 `d`、物理焦距 `f` 和参考比例 `k0` 都不参与识别。消费端严格校验 `μm`、`mm`、`mm/px` 单位标记，`k0` 缺失或非正数时拒绝将模板视为已完成配置。模块内 bridge 从 `model.yml` 恢复 DICE line2Dup detector；字段定义以[压缩包格式说明](shape-template-file-format.md)为准。
 
 会话的 `RecognitionOptions` 暴露导出时的八项配置快照，旧包返回 `null`，不推测历史训练设置。角度/倍率范围及步长仅记录训练配置，实际姿态仍以模型 `poses` 为准，不会重新训练或补造姿态。默认检测将 `minimumSimilarity` 映射到 `MinimumScore`、`duplicateOverlap` 映射到 `MaximumOverlap`；旧包沿用 `60` / `0.3`。文件、BGRA32 内存帧和编码图像检测均使用这一规则；显式传入 `ShapeDetectionOptions` 时使用该对象的全部选项，不与包配置逐字段合并。范围校验及跨引擎语义边界见[识别配置说明](shape-template-recognition-options.md)。

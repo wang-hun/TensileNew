@@ -65,6 +65,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private double _reference2DisplacementCorrectionFactor = DefaultReference2DisplacementCorrectionFactor;
     private Action<double>? _saveGeometryExpansionPercent;
     private double _geometryExpansionPercent = SettingModel.DefaultGeometryExpansionPercent;
+    private Action<bool, double, double, double, double>? _saveSearchRegionPreferences;
+    private Rect _normalizedSearchRegion = new(0, 0, 1, 1);
+    private bool _restoringSearchRegionPreferences;
     private double? _currentReference2D1;
     private double? _currentReference2D2;
     private double? _baselineReference2D1;
@@ -175,6 +178,32 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _saveGeometryExpansionPercent = saveExpansionPercent;
         GeometryExpansionPercentTextBox.Text = _geometryExpansionPercent.ToString("0.##", CultureInfo.InvariantCulture);
         UpdateGeometryBaselineAndTargetDisplays();
+    }
+
+    public void SetSearchRegionPreferences(bool enabled, double x, double y, double width, double height,
+        Action<bool, double, double, double, double> savePreferences)
+    {
+        _saveSearchRegionPreferences = savePreferences ?? throw new ArgumentNullException(nameof(savePreferences));
+        _normalizedSearchRegion = IsValidNormalizedSearchRegion(x, y, width, height)
+            ? new Rect(x, y, width, height)
+            : new Rect(0, 0, 1, 1);
+        _searchRegion = CameraImage.Source is BitmapSource image
+            ? CreateImageSearchRegion(image.PixelWidth, image.PixelHeight)
+            : null;
+        Array.Clear(_lastCircleByRegion);
+
+        _restoringSearchRegionPreferences = true;
+        try
+        {
+            EnableSearchRegionCheckBox.IsChecked = enabled;
+        }
+        finally
+        {
+            _restoringSearchRegionPreferences = false;
+        }
+
+        if (CameraImage.Source is BitmapSource currentImage)
+            RenderDetectionOverlay(currentImage.PixelWidth, currentImage.PixelHeight);
     }
 
     // A measurement cycle starts with PLC data collection and remains active until the existing data-reset event.
@@ -860,7 +889,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                         CameraImage.Source = image;
                         if (CameraImageCanvas.Width != image.PixelWidth || CameraImageCanvas.Height != image.PixelHeight)
                         {
-                            _searchRegion = null;
+                            _searchRegion = CreateImageSearchRegion(image.PixelWidth, image.PixelHeight);
                             _searchRegionEditor = null;
                             Array.Clear(_lastCircleByRegion);
                             CameraImageCanvas.Width = image.PixelWidth;
@@ -982,6 +1011,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         {
             _searchRegionEditor.Update(ViewportToImage(e.GetPosition(CameraViewport)));
             _searchRegion = _searchRegionEditor.ToImageRectangle();
+            UpdateNormalizedSearchRegion(_searchRegion.Value, source.PixelWidth, source.PixelHeight);
+            SaveSearchRegionPreferences();
             _searchRegionEditor = null;
             Array.Clear(_lastCircleByRegion);
             CameraViewport.ReleaseMouseCapture();
@@ -1036,13 +1067,18 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void SearchRegion_Changed(object sender, RoutedEventArgs e)
     {
+        Array.Clear(_lastCircleByRegion);
         if (EnableSearchRegionCheckBox.IsChecked != true)
         {
             _isEditingSearchRegion = false;
-            Array.Clear(_lastCircleByRegion);
             EditSearchRegionButton.Content = "编辑区域";
             CameraViewport.Cursor = Cursors.Arrow;
         }
+        else if (_searchRegion is null && CameraImage.Source is BitmapSource currentImage)
+        {
+            _searchRegion = CreateImageSearchRegion(currentImage.PixelWidth, currentImage.PixelHeight);
+        }
+        if (!_restoringSearchRegionPreferences) SaveSearchRegionPreferences();
         if (CameraImage.Source is BitmapSource image)
             RenderDetectionOverlay(image.PixelWidth, image.PixelHeight);
     }
@@ -1053,6 +1089,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (_isEditingSearchRegion)
         {
             EnableSearchRegionCheckBox.IsChecked = true;
+            if (_searchRegion is null && CameraImage.Source is BitmapSource currentImage)
+                _searchRegion = CreateImageSearchRegion(currentImage.PixelWidth, currentImage.PixelHeight);
             EditSearchRegionButton.Content = "结束编辑";
             CameraViewport.Cursor = Cursors.Cross;
             SetStatus("在图像上拖动绘制识别区域；拖动矩形内部可移动，拖动边角可调整大小");
@@ -1069,11 +1107,23 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void FullImageSearchRegion_Click(object sender, RoutedEventArgs e)
     {
-        _searchRegion = null;
+        _normalizedSearchRegion = new Rect(0, 0, 1, 1);
+        _searchRegion = CameraImage.Source is BitmapSource currentImage
+            ? CreateImageSearchRegion(currentImage.PixelWidth, currentImage.PixelHeight)
+            : null;
         _searchRegionEditor = null;
         _isEditingSearchRegion = false;
         Array.Clear(_lastCircleByRegion);
-        EnableSearchRegionCheckBox.IsChecked = false;
+        _restoringSearchRegionPreferences = true;
+        try
+        {
+            EnableSearchRegionCheckBox.IsChecked = false;
+        }
+        finally
+        {
+            _restoringSearchRegionPreferences = false;
+        }
+        SaveSearchRegionPreferences();
         EditSearchRegionButton.Content = "编辑区域";
         CameraViewport.Cursor = Cursors.Arrow;
         if (CameraImage.Source is BitmapSource image)
@@ -1166,7 +1216,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             }
 
             _detectionResults = results;
-            UpdateLastRegionCircles(results);
+            UpdateLastRegionCircles(results, frame.Width, frame.Height);
             RenderDetectionOverlay(frame.Width, frame.Height);
             SetStatus($"模板与圆识别完成：{elapsed.TotalMilliseconds:F0} ms");
         }
@@ -1268,60 +1318,47 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
         if (EnableGeometryCalculationCheckBox.IsChecked != true) return;
 
-        ShapeCircleMeasurement[] circles;
-        if (EnableSearchRegionCheckBox.IsChecked == true && _searchRegion is Rect activeRegion)
+        Rect activeRegion = GetCircleRetentionRegion(imageWidth, imageHeight);
+        bool maskEnabled = EnableSearchRegionCheckBox.IsChecked == true && _searchRegion is not null;
+        string regionLabel = maskEnabled ? "遮罩区域" : "全图区域";
+        var currentByRegion = new List<ShapeCircleMeasurement>[4]
         {
-            var currentByRegion = new List<ShapeCircleMeasurement>[4]
+            new(), new(), new(), new()
+        };
+        foreach (ShapeDetectionResult result in _detectionResults)
+        {
+            if (result.Circle is not { } circle) continue;
+            int regionIndex = GetMaskRegion(activeRegion,
+                result.X + result.Width / 2.0, result.Y + result.Height / 2.0);
+            if (regionIndex < 0)
             {
-                new(), new(), new(), new()
-            };
-            foreach (ShapeDetectionResult result in _detectionResults)
-            {
-                if (result.Circle is not { } circle) continue;
-                int regionIndex = GetMaskRegion(activeRegion,
-                    result.X + result.Width / 2.0, result.Y + result.Height / 2.0);
-                if (regionIndex < 0)
-                {
-                    ShowGeometryUnavailable("黑圆目标位于遮罩对角线边界，无法唯一归属区域");
-                    return;
-                }
-                currentByRegion[regionIndex].Add(circle);
-            }
-
-            circles = new ShapeCircleMeasurement[4];
-            for (int i = 0; i < currentByRegion.Length; i++)
-            {
-                if (currentByRegion[i].Count > 1)
-                {
-                    ShowGeometryUnavailable($"遮罩区域 {i + 1} 识别到多个黑圆");
-                    return;
-                }
-                if (currentByRegion[i].Count == 1)
-                {
-                    circles[i] = currentByRegion[i][0];
-                    continue;
-                }
-                if (_lastCircleByRegion[i] is { } previous)
-                {
-                    circles[i] = previous;
-                    DrawCircleOverlay(previous, true, imageWidth, imageHeight);
-                    continue;
-                }
-                ShowGeometryUnavailable($"遮罩区域 {i + 1} 尚无可沿用的黑圆");
+                ShowGeometryUnavailable($"黑圆目标位于{(maskEnabled ? "遮罩" : "全图")}对角线边界，无法唯一归属区域");
                 return;
             }
+            currentByRegion[regionIndex].Add(circle);
         }
-        else
+
+        ShapeCircleMeasurement[] circles = new ShapeCircleMeasurement[4];
+        for (int i = 0; i < currentByRegion.Length; i++)
         {
-            circles = _detectionResults
-                .Where(result => result.Circle is not null)
-                .Select(result => result.Circle!)
-                .ToArray();
-            if (circles.Length != 4)
+            if (currentByRegion[i].Count > 1)
             {
-                ShowGeometryUnavailable($"需识别四个黑圆，当前 {circles.Length} 个");
+                ShowGeometryUnavailable($"{regionLabel} {i + 1} 识别到多个黑圆");
                 return;
             }
+            if (currentByRegion[i].Count == 1)
+            {
+                circles[i] = currentByRegion[i][0];
+                continue;
+            }
+            if (_lastCircleByRegion[i] is { } previous)
+            {
+                circles[i] = previous;
+                DrawCircleOverlay(previous, true, imageWidth, imageHeight);
+                continue;
+            }
+            ShowGeometryUnavailable($"{regionLabel} {i + 1} 尚无可沿用的黑圆");
+            return;
         }
 
         if (!TryGetDiagonals(circles, out DetectionCenter firstStart, out DetectionCenter firstEnd,
@@ -1444,9 +1481,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         DetectionOverlayCanvas.Children.Add(center);
     }
 
-    private void UpdateLastRegionCircles(IReadOnlyList<ShapeDetectionResult> results)
+    private void UpdateLastRegionCircles(IReadOnlyList<ShapeDetectionResult> results, double imageWidth, double imageHeight)
     {
-        if (EnableSearchRegionCheckBox.IsChecked != true || _searchRegion is not Rect region) return;
+        Rect region = GetCircleRetentionRegion(imageWidth, imageHeight);
         var counts = new int[4];
         var candidates = new ShapeCircleMeasurement?[4];
         foreach (ShapeDetectionResult result in results)
@@ -1462,6 +1499,38 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             if (counts[i] == 1) _lastCircleByRegion[i] = candidates[i];
         }
     }
+
+    private Rect GetCircleRetentionRegion(double imageWidth, double imageHeight) =>
+        EnableSearchRegionCheckBox.IsChecked == true && _searchRegion is Rect selected
+            ? selected
+            : new Rect(0, 0, imageWidth, imageHeight);
+
+    private Rect CreateImageSearchRegion(double imageWidth, double imageHeight) => new(
+        _normalizedSearchRegion.X * imageWidth,
+        _normalizedSearchRegion.Y * imageHeight,
+        _normalizedSearchRegion.Width * imageWidth,
+        _normalizedSearchRegion.Height * imageHeight);
+
+    private void UpdateNormalizedSearchRegion(Rect region, double imageWidth, double imageHeight)
+    {
+        if (imageWidth <= 0 || imageHeight <= 0) return;
+        _normalizedSearchRegion = new Rect(
+            region.X / imageWidth,
+            region.Y / imageHeight,
+            region.Width / imageWidth,
+            region.Height / imageHeight);
+    }
+
+    private void SaveSearchRegionPreferences() => _saveSearchRegionPreferences?.Invoke(
+        EnableSearchRegionCheckBox.IsChecked == true,
+        _normalizedSearchRegion.X,
+        _normalizedSearchRegion.Y,
+        _normalizedSearchRegion.Width,
+        _normalizedSearchRegion.Height);
+
+    private static bool IsValidNormalizedSearchRegion(double x, double y, double width, double height) =>
+        double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(width) && double.IsFinite(height) &&
+        x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1 + 1e-9 && y + height <= 1 + 1e-9;
 
     private static int GetMaskRegion(Rect region, double x, double y)
     {

@@ -4,7 +4,7 @@
 
 | 流程 | 文件 | 类 / 函数 | 修改边界 |
 |---|---|---|---|
-| 配置读写 | `RAM.cs`、`SettingModel.cs` | `RAM.Init()`、配置保存入口、`SettingModel` | 新字段兼容旧 `Setting.json` 和空值；公式2位移修正系数保存在用户设置中，默认 `0.6` 且校验为有限非负值；几何扩大比例保存在用户设置中，默认 `5%` 且校验为有限非负值；不将权限 / 试用状态混入用户设置 |
+| 配置读写 | `RAM.cs`、`SettingModel.cs` | `RAM.Init()`、配置保存入口、`SettingModel` | 新字段兼容旧 `Setting.json` 和空值；公式2位移修正系数保存在用户设置中，默认 `0.6` 且校验为有限非负值；几何扩大比例保存在用户设置中，默认 `5%` 且校验为有限非负值；工业相机识别遮罩保存启用状态及归一化 `X/Y/Width/Height`，旧配置默认关闭并使用全图范围，无效范围恢复全图；不将权限 / 试用状态混入用户设置 |
 | PLC 变量及采集 | `DataAqc.cs` | `InitVariables()`、`TryConnect()`、`Refresh()`、`StartConsumers()`、`ApplyBatchOnUiThread()`、`Enqueue()` | 真实 PLC 采样主链；不得在循环里加入非采集逻辑 |
 | PLC 快照和试验点 | `PLCVariable.cs`、`Loadmodel.cs` 及相关模型 | 属性与数据映射 | 维护寄存器地址、类型及五列原始数据语义 |
 | 配方 | `RecipeModel.cs` 及配方模型 | 模型属性 / 序列化 | 位移二段速只序列化 `IsTwoStageSpeed`、`TwoStageSwitchDistance`、`SecondStageSpeed` 并共享普通配方参数；旧 `FirstStageParameters` / `SecondStageParameters` `[JsonIgnore]`；写 PLC 的协调逻辑位于 `MainViewModel` |
