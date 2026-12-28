@@ -256,7 +256,8 @@ public partial class MainWindow : Window
         VisionCameraPanel.DetectionImageSaved = _visionSoftware.ImagePublished;
         VisionCameraPanel.DetectionImageFailed = _visionSoftware.ImagePublishFailed;
         _visionCameraAvailable = cameraService is not null;
-        VisionCameraPanel.SetBrand(cameraBrand);
+        _viewModel.SetCameraIdentity(cameraBrand, null);
+        VisionCameraPanel.CameraModelChanged += model => _viewModel.SetCameraIdentity(cameraBrand, model);
         VisionCameraPanel.ConnectionLost += VisionCameraPanel_ConnectionLost;
         if (cameraService is not null)
             VisionCameraPanel.Configure(

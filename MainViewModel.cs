@@ -21,6 +21,8 @@ public sealed class MainViewModel : ObservableObject
 {
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
     private readonly Dictionary<string, PLCVariable> _variables;
+    private readonly PLCVariable _cameraBrandVariable = new() { Name = "相机品牌", Address = "—", DataType = "文本" };
+    private readonly PLCVariable _cameraModelVariable = new() { Name = "相机型号", Address = "—", DataType = "文本" };
     private readonly string _startupLanguage;
     private string _currentPage = "Home";
     private string _trialSerialNumber = SNModel.GetSn();
@@ -40,6 +42,9 @@ public sealed class MainViewModel : ObservableObject
         CameraDevices = cameraDevices ?? [];
         LoadItems = DataAqc.loadModels;
         PlcVariables = DataAqc.PLCVariables;
+        VariableDisplayItems = new BindingList<PLCVariable>(PlcVariables.ToList());
+        VariableDisplayItems.Add(_cameraBrandVariable);
+        VariableDisplayItems.Add(_cameraModelVariable);
         _startupLanguage = RAM.SettingModel.Language;
 
         SNModel.LoadSN();
@@ -59,8 +64,15 @@ public sealed class MainViewModel : ObservableObject
     public IReadOnlyList<CameraDeviceDescriptor> CameraDevices { get; }
     public BindingList<Loadmodel> LoadItems { get; }
     public BindingList<PLCVariable> PlcVariables { get; }
+    public BindingList<PLCVariable> VariableDisplayItems { get; }
     public IReadOnlyList<ColorScheme> ColorSchemes => ThemeManager.Schemes;
     public SettingModel Setting => RAM.SettingModel;
+
+    public void SetCameraIdentity(string brand, string? model)
+    {
+        _cameraBrandVariable.CurrentValue = string.IsNullOrWhiteSpace(brand) ? "未配置" : brand;
+        _cameraModelVariable.CurrentValue = string.IsNullOrWhiteSpace(model) ? "未发现" : model;
+    }
     public bool IsEnglish => string.Equals(Setting.Language, "EN", StringComparison.OrdinalIgnoreCase);
     public bool IsTrialPackage => RAM.IsTrial;
     public int TrialStartupCount => RAM.TrialStartupCount;

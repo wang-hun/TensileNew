@@ -26,7 +26,7 @@
             </Border>
             <Button Content="新视觉设置" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" Padding="12,4" Click="VisionSettings_Click" />
             <DataGrid Grid.Row="1"
-                      ItemsSource="{Binding PlcVariables}"
+                      ItemsSource="{Binding VariableDisplayItems}"
                       AutoGenerateColumns="False"
                       IsReadOnly="True"
                       Margin="10"

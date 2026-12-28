@@ -22,18 +22,13 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
     <Viewbox Grid.Row="0" Margin="0,0,0,8" Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Top">
       <Grid Width="780" Height="34">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="190" /></Grid.ColumnDefinitions>
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-        <Border Background="#F0F2F5" BorderBrush="#CDD2DA" BorderThickness="1" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
-          <TextBlock x:Name="CameraBrandBadge" Foreground="#0F5FA8" FontSize="12" FontWeight="Bold" />
-        </Border>
-        <TextBlock Text="相机设备" Style="{StaticResource CameraFieldLabel}" Margin="0" />
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+      <Button x:Name="FindDevicesButton" Grid.Column="0" Content="寻找相机" Style="{StaticResource CameraSecondaryButton}" Click="FindDevices_Click" />
+      <Button x:Name="ReconnectButton" Grid.Column="1" Content="连接相机" Style="{StaticResource CameraPrimaryButton}" IsEnabled="False" Click="Reconnect_Click" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0">
+        <Ellipse x:Name="ConnectionStatusIndicator" Width="10" Height="10" Fill="#9CA3AF" Margin="0,0,7,0" VerticalAlignment="Center" />
+        <TextBlock x:Name="ConnectionStatusText" Text="正在查找相机…" Foreground="{DynamicResource AppMetricNameForegroundBrush}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
       </StackPanel>
-      <ComboBox x:Name="DeviceComboBox" Grid.Column="1" Height="34" VerticalContentAlignment="Center" FontSize="14" DisplayMemberPath="DisplayName" SelectionChanged="DeviceComboBox_SelectionChanged" />
-      <Button x:Name="RefreshDevicesButton" Grid.Column="2" Style="{StaticResource CameraSecondaryButton}" Margin="8,0" Click="RefreshDevices_Click"><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><iconPacks:PackIconBootstrapIcons Kind="BootstrapReboot" Width="15" Height="15" Margin="0,0,6,0" /><TextBlock Text="刷新设备" /></StackPanel></Button>
-      <Button x:Name="ConnectButton" Grid.Column="3" Content="连接相机" Style="{StaticResource CameraPrimaryButton}" Click="Connect_Click" />
-      <Button x:Name="ReconnectButton" Grid.Column="4" Content="重新连接相机" Style="{StaticResource CameraSecondaryButton}" IsEnabled="False" Click="Reconnect_Click" />
-      <TextBlock x:Name="ConnectionStatusText" Grid.Column="5" Text="正在查找相机…" Foreground="{DynamicResource AppMetricNameForegroundBrush}" FontSize="12" VerticalAlignment="Center" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" />
       </Grid>
     </Viewbox>
     <Border x:Name="CameraPreviewBorder" Grid.Row="1" Background="#111827" Margin="0,0,0,8">
