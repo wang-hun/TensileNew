@@ -24,8 +24,8 @@
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center" />
             </Border>
-            <DataGrid Grid.Row="1"
-                      ItemsSource="{Binding PlcVariables}"
+            <DataGrid x:Name="VariablesDataGrid"
+                      Grid.Row="1"
                       AutoGenerateColumns="False"
                       IsReadOnly="True"
                       Margin="10"

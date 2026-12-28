@@ -2,6 +2,7 @@ using HandyControl.Data;
 using Microsoft.Win32;
 using Haukcode.HighResolutionTimer;
 using NLog;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -55,6 +56,28 @@ public partial class MainWindow : Window
         float FirstSpeed,
         float SwitchDistance,
         float SecondSpeed);
+
+    private sealed class CameraInfoVariableRow(string name, string value) : INotifyPropertyChanged
+    {
+        private string _displayValue = value;
+
+        public string Name { get; } = name;
+        public string Address => "—";
+        public string DisplayDataType => "相机信息";
+        public string DisplayValue
+        {
+            get => _displayValue;
+            set
+            {
+                if (string.Equals(_displayValue, value, StringComparison.Ordinal)) return;
+                _displayValue = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayValue)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
     private const string GrowlToken = "MainGrowl";
     private const int SettingsUnlockClickCount = 6;
     private const string DacuExecutableName = "DACU.exe";
@@ -118,6 +141,10 @@ public partial class MainWindow : Window
     private readonly string _cameraSdkError;
     private readonly IVisionCameraService? _visionCameraService;
     private readonly MainViewModel _viewModel;
+    private readonly ObservableCollection<object> _variableListItems = new();
+    private CameraInfoVariableRow _cameraBrandVariable = null!;
+    private CameraInfoVariableRow _cameraModelVariable = null!;
+    public ObservableCollection<object> VariableListItems => _variableListItems;
     private VariableWindow? _variableWindow;
     private LoadDataWindow? _loadDataWindow;
     private PlotWindow? _plotWindow;
@@ -213,8 +240,15 @@ public partial class MainWindow : Window
         _viewModel.RecipeWritten += name => Dispatcher.Invoke(() => ShowSuccess($"切换配方成功：{name}"));
         DataContext = _viewModel;
         InitializeComponent();
+        _cameraBrandVariable = new CameraInfoVariableRow("相机品牌", "未识别");
+        _cameraModelVariable = new CameraInfoVariableRow("相机型号", "未发现");
+        _variableListItems.Add(_cameraBrandVariable);
+        _variableListItems.Add(_cameraModelVariable);
+        foreach (PLCVariable variable in _viewModel.PlcVariables)
+            _variableListItems.Add(variable);
         _shapeTemplateConsumer = shapeTemplateConsumer ?? new ShapeTemplateConsumer();
         _shapeTemplateSession = shapeTemplateSession;
+        VisionCameraPanel.CameraIdentityChanged += VisionCameraPanel_CameraIdentityChanged;
         ConfigureVisionCameraPanel(cameraSdkBrand);
         AnalysisModeSwitch.Visibility = Visibility.Visible;
         CameraModeButton.IsEnabled = _visionCameraService is not null;
@@ -315,6 +349,12 @@ public partial class MainWindow : Window
                 _viewModel.Setting.VisionCameraGain = gain;
                 _viewModel.SaveSettings();
             });
+    }
+
+    private void VisionCameraPanel_CameraIdentityChanged(string brandName, string modelName)
+    {
+        _cameraBrandVariable.DisplayValue = string.IsNullOrWhiteSpace(brandName) ? "未识别" : brandName;
+        _cameraModelVariable.DisplayValue = string.IsNullOrWhiteSpace(modelName) ? "未发现" : modelName;
     }
 
     private static double? ReadCurrentTensileDisplacement()
@@ -2689,7 +2729,8 @@ public partial class MainWindow : Window
         _variableWindow = new VariableWindow
         {
             Owner = this,
-            DataContext = _viewModel
+            DataContext = _viewModel,
+            VariableItems = _variableListItems
         };
         _variableWindow.Closed += (_, _) => _variableWindow = null;
         _variableWindow.Show();

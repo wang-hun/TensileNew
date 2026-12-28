@@ -60,9 +60,10 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private bool _continuousSavePending;
     private bool _singleSavePending;
     private bool _isReleasing;
-    private bool _isLoadingDevices;
     private bool _isConnecting;
     private string? _connectedDeviceId;
+    private string _brandName = "相机";
+    private VisionCameraDevice? _selectedDevice;
     private CancellationTokenSource? _connectionMonitorCancellation;
     private int _connectionLossReported;
     private Func<double?>? _currentTensileDisplacementProvider;
@@ -96,6 +97,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     public event Action? EmergencyStopRequested;
     public event Action<string>? ConnectionLost;
+    public event Action<string, string>? CameraIdentityChanged;
 
     public VisionCameraPanel()
     {
@@ -107,16 +109,23 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _templateRecognitionTimer.Tick += TemplateRecognitionTimer_Tick;
     }
 
-    public void SetBrand(string brandName) => CameraBrandBadge.Text = brandName;
+    public void SetBrand(string brandName)
+    {
+        _brandName = string.IsNullOrWhiteSpace(brandName) ? "相机" : brandName;
+        RaiseCameraIdentityChanged();
+    }
+
+    private void RaiseCameraIdentityChanged() => CameraIdentityChanged?.Invoke(
+        _brandName,
+        _selectedDevice?.DisplayName ?? _preferences.DeviceName);
 
     public void SetUnavailable(string message)
     {
         ConnectionStatusText.Text = "SDK不可用";
+        ConnectionStatusIndicator.Fill = Brushes.IndianRed;
         ImageHintText.Text = message;
         SetStatus(message);
-        DeviceComboBox.IsEnabled = false;
         RefreshDevicesButton.IsEnabled = false;
-        ConnectButton.IsEnabled = false;
         ReconnectButton.IsEnabled = false;
         StartCaptureButton.IsEnabled = false;
         StopCaptureButton.IsEnabled = false;
@@ -148,6 +157,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 : DefaultReference2DisplacementCorrectionFactor;
         EnableTemplateRecognitionCheckBox.IsEnabled = _templateRecognitionSession is not null;
         _preferences = preferences;
+        RaiseCameraIdentityChanged();
         _savePreferences = savePreferences;
         _autoSetParameters = autoSetParameters;
         _automaticExposure = double.IsFinite(exposure) ? exposure : SettingModel.DefaultVisionCameraExposure;
@@ -364,7 +374,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     public async Task<bool> ReconnectAsync()
     {
-        if (_service is null || DeviceComboBox.SelectedItem is not VisionCameraDevice)
+        if (_service is null || _selectedDevice is null)
         {
             return false;
         }
@@ -486,6 +496,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         ImageHintText.Text = "检测到相机已掉线，请点击“重新连接相机”。";
         ImageHintPanel.Visibility = Visibility.Visible;
         ConnectionStatusText.Text = "相机已掉线";
+        ConnectionStatusIndicator.Fill = Brushes.IndianRed;
         SetStatus("相机连接已断开");
         UpdateControlAvailability();
         ConnectionLost?.Invoke("检测到工业相机已掉线。");
@@ -495,15 +506,13 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         if (_service is null) return;
         _isRefreshingDevices = true;
-        DeviceComboBox.IsEnabled = false;
         RefreshDevicesButton.IsEnabled = false;
-        ConnectButton.IsEnabled = false;
+        ReconnectButton.IsEnabled = false;
         ConnectionStatusText.Text = "正在搜索相机…";
+        ConnectionStatusIndicator.Fill = Brushes.DodgerBlue;
         try
         {
             IReadOnlyList<VisionCameraDevice> devices = await _service.EnumerateDevicesAsync();
-            _isLoadingDevices = true;
-            DeviceComboBox.ItemsSource = devices;
             VisionCameraDevice? preferredDevice = devices.FirstOrDefault(device =>
                 string.Equals(device.Id, _preferences.DeviceId, StringComparison.Ordinal));
             if (preferredDevice is null && !string.IsNullOrWhiteSpace(_preferences.DeviceName))
@@ -511,12 +520,13 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 preferredDevice = devices.FirstOrDefault(device =>
                     string.Equals(device.DisplayName, _preferences.DeviceName, StringComparison.Ordinal));
             }
-            DeviceComboBox.SelectedItem = preferredDevice ?? devices.FirstOrDefault();
-            _isLoadingDevices = false;
+            _selectedDevice = preferredDevice ?? devices.FirstOrDefault();
+            RaiseCameraIdentityChanged();
             if (devices.Count == 0)
             {
                 ConnectionStatusText.Text = "未发现相机";
-                ImageHintText.Text = "未发现相机，请检查相机供电和连接后点击“刷新设备”。";
+                ConnectionStatusIndicator.Fill = Brushes.IndianRed;
+                ImageHintText.Text = "未发现相机，请检查相机供电和连接后点击“寻找相机”。";
                 return;
             }
 
@@ -526,14 +536,15 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             }
             else if (preferredDevice is null)
             {
-                ConnectionStatusText.Text = "请选择相机并连接";
-                ImageHintText.Text = "已发现相机，请确认上方选中的设备并点击“连接相机”。";
-                return;
+                ConnectionStatusText.Text = $"已找到相机：{_selectedDevice?.DisplayName}";
+                ConnectionStatusIndicator.Fill = Brushes.DarkOrange;
+                ImageHintText.Text = "已找到相机，点击“连接相机”即可开始使用。";
             }
             else
             {
                 bool alreadyConnected = _service.IsConnected && string.Equals(preferredDevice.Id, _connectedDeviceId, StringComparison.Ordinal);
                 ConnectionStatusText.Text = alreadyConnected ? $"已连接：{preferredDevice.DisplayName}" : "已找到上次使用的相机";
+                ConnectionStatusIndicator.Fill = alreadyConnected ? Brushes.ForestGreen : Brushes.DarkOrange;
                 ImageHintText.Text = alreadyConnected
                     ? "相机已连接，可开始实时采集。"
                     : "找到上次使用的相机，点击“连接相机”即可开始使用。";
@@ -541,13 +552,12 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
         catch (Exception exception)
         {
-            _isLoadingDevices = false;
             ConnectionStatusText.Text = "搜索相机失败";
+            ConnectionStatusIndicator.Fill = Brushes.IndianRed;
             SetStatus($"搜索相机失败：{exception.Message}");
         }
         finally
         {
-            DeviceComboBox.IsEnabled = true;
             RefreshDevicesButton.IsEnabled = true;
             _isRefreshingDevices = false;
             _isConnecting = false;
@@ -555,28 +565,11 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
     }
 
-    private void DeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isLoadingDevices || DeviceComboBox.SelectedItem is not VisionCameraDevice device) return;
-        SavePreferences(device);
-        bool switching = _service?.IsConnected == true && !string.Equals(_connectedDeviceId, device.Id, StringComparison.Ordinal);
-        ConnectButton.Content = switching ? "切换并连接" : "连接相机";
-        ConnectionStatusText.Text = switching
-            ? $"当前连接：{GetConnectedDeviceName()}；已选择：{device.DisplayName}"
-            : "已选择相机，可连接设备";
-        ImageHintText.Text = switching
-            ? $"点击“切换并连接”以切换到 {device.DisplayName}。"
-            : $"已选择 {device.DisplayName}，连接后即可开始采集。";
-        UpdateControlAvailability();
-    }
-
-    private async void Connect_Click(object sender, RoutedEventArgs e) => await ConnectSelectedDeviceAsync(isAutomatic: false);
-
     private async void Reconnect_Click(object sender, RoutedEventArgs e) => await ReconnectAsync();
 
     private async Task ConnectSelectedDeviceAsync(bool isAutomatic, bool forceReconnect = false)
     {
-        if (_isReleasing || _service is null || DeviceComboBox.SelectedItem is not VisionCameraDevice device) return;
+        if (_isReleasing || _service is null || _selectedDevice is not VisionCameraDevice device) return;
         _isConnecting = true;
         _parameterTimer.Stop();
         _saveTimer.Stop();
@@ -590,9 +583,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             CameraImage.Source = null;
             ImageHintPanel.Visibility = Visibility.Visible;
         }
-        DeviceComboBox.IsEnabled = false;
         RefreshDevicesButton.IsEnabled = false;
-        ConnectButton.IsEnabled = false;
+        ReconnectButton.IsEnabled = false;
+        ConnectionStatusIndicator.Fill = Brushes.DodgerBlue;
         ConnectionStatusText.Text = isAutomatic ? "正在自动连接…" : forceReconnect ? "正在重新连接相机…" : _service.IsConnected ? "正在切换相机…" : "正在连接相机…";
         try
         {
@@ -617,9 +610,10 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             }
             _connectedDeviceId = device.Id;
             Interlocked.Exchange(ref _connectionLossReported, 0);
+            RaiseCameraIdentityChanged();
             _parametersEdited = false;
             ConnectionStatusText.Text = $"已连接：{device.DisplayName}";
-            ConnectButton.Content = "已连接";
+            ConnectionStatusIndicator.Fill = Brushes.ForestGreen;
             SavePreferences(device);
             bool autoSetAttempted = _autoSetParameters;
             if (autoSetAttempted)
@@ -663,6 +657,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         {
             if (!_service.IsConnected) _connectedDeviceId = null;
             ConnectionStatusText.Text = "连接失败";
+            ConnectionStatusIndicator.Fill = Brushes.IndianRed;
             ImageHintText.Text = isAutomatic
                 ? "上次使用的相机暂不可用，请检查设备后点击“连接相机”重试。"
                 : "相机连接失败，请确认设备后重试。";
@@ -672,26 +667,16 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         finally
         {
             _isConnecting = false;
-            DeviceComboBox.IsEnabled = true;
             RefreshDevicesButton.IsEnabled = true;
             UpdateControlAvailability();
         }
     }
 
-    private string GetConnectedDeviceName() => DeviceComboBox.Items
-        .OfType<VisionCameraDevice>()
-        .FirstOrDefault(device => string.Equals(device.Id, _connectedDeviceId, StringComparison.Ordinal))?.DisplayName ?? "其他相机";
-
     private void UpdateControlAvailability()
     {
         bool connected = _service?.IsConnected == true;
         bool capturing = _service?.IsCapturing == true;
-        bool selectedConnectedDevice = DeviceComboBox.SelectedItem is VisionCameraDevice selected &&
-            string.Equals(selected.Id, _connectedDeviceId, StringComparison.Ordinal);
-        ConnectButton.IsEnabled = !_isConnecting && !_isRefreshingDevices && DeviceComboBox.SelectedItem is VisionCameraDevice &&
-            !(connected && selectedConnectedDevice);
-        ConnectButton.Content = connected && selectedConnectedDevice ? "已连接" : connected ? "切换并连接" : "连接相机";
-        ReconnectButton.IsEnabled = !_isConnecting && !_isRefreshingDevices && DeviceComboBox.SelectedItem is VisionCameraDevice;
+        ReconnectButton.IsEnabled = !_isConnecting && !_isRefreshingDevices && _selectedDevice is not null;
         ExposureTextBox.IsEnabled = connected;
         GainTextBox.IsEnabled = connected;
         ApplyParametersButton.IsEnabled = connected && _parametersEdited &&
@@ -703,7 +688,6 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         StopIntervalButton.IsEnabled = _continuousSavingRequested;
         SaveOneButton.IsEnabled = capturing && GetLatestCapturedImage() is not null && !_singleSavePending;
         RefreshDevicesButton.IsEnabled = !_isRefreshingDevices && !_isConnecting;
-        DeviceComboBox.IsEnabled = !_isRefreshingDevices && !_isConnecting;
     }
 
     private void SavePreferences(VisionCameraDevice device)
@@ -971,7 +955,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
         {
             SavePathTextBox.Text = dialog.SelectedPath;
-            if (DeviceComboBox.SelectedItem is VisionCameraDevice device) SavePreferences(device);
+            if (_selectedDevice is VisionCameraDevice device) SavePreferences(device);
             else
             {
                 _preferences = _preferences with { SavePath = dialog.SelectedPath };

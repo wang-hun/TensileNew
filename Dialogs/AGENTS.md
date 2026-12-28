@@ -13,6 +13,6 @@
 | 配方确认 / 命名 | `RecipeConfirmDialog.xaml.cs`、`RecipeNameDialog.xaml.cs` | 确认 / 命名结果事件 | MainWindow 交给 `MainViewModel` 执行写入 |
 | 位移二段速配方 | `../DisplacementTwoStageSpeedDialog.xaml`、`../DisplacementTwoStageSpeedDialog.xaml.cs` | 配方名称、切换位移、切换后速度输入校验并返回 `RecipeModel` | 只复用当前配方普通参数并设置 `IsTwoStageSpeed`、`TwoStageSwitchDistance`、`SecondStageSpeed`；固定窗口内完整显示三项输入、错误文本和按钮；不操作 PLC、采集队列或直接持久化；旧确认式窗口不进入运行路径 |
 | 相机选择 | `CameraSelectionWindow.xaml.cs` | 设备选择事件 | MainWindow 交给 `CameraCaptureService` |
-| 回放和数据 | `LoadDataWindow.xaml.cs`、`PlotWindow.xaml.cs`、`VariableWindow.xaml.cs` | 展示 / 用户交互 | 数据源分别由 TrialDataStore、LoadPlotController、DataAqc 提供 |
+| 回放和数据 | `LoadDataWindow.xaml.cs`、`PlotWindow.xaml.cs`、`VariableWindow.xaml.cs` | 展示 / 用户交互 | 数据源分别由 TrialDataStore、LoadPlotController、DataAqc 提供；变量独立窗与主变量页复用 MainWindow 提供的列表，其中包含只读的相机品牌和型号信息 |
 
 新增或修改弹窗时保留 HandyControl / WPF 方式，不添加装饰性主题边框；布局遵守根 `AGENTS.md` 尺寸核算规则。
