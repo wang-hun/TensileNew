@@ -59,10 +59,46 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
     public Task<IReadOnlyList<VisionCameraDevice>> EnumerateDevicesAsync(CancellationToken cancellationToken = default) =>
         RunOnWorkerAsync(EnumerateDevicesCore, cancellationToken);
 
+    public Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
+    {
+        if (!_connected || string.IsNullOrWhiteSpace(_connectedDeviceId)) return false;
+
+        bool present;
+        try
+        {
+            present = GetDeviceInfos().Any(info =>
+                string.Equals(info.GetSN(), _connectedDeviceId, StringComparison.Ordinal));
+        }
+        catch (Exception exception)
+        {
+            Logger.Warn(exception, "大恒相机设备状态查询失败；设备序列号：{0}", _connectedDeviceId);
+            present = false;
+        }
+
+        if (!present)
+        {
+            try { CloseDevice(); }
+            catch (Exception exception) { Logger.Warn(exception, "释放掉线的大恒相机连接失败；设备序列号：{0}", _connectedDeviceId); }
+        }
+        return present;
+    }, cancellationToken);
+
     public Task ConnectAsync(string deviceId, CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
     {
         if (_connected && string.Equals(_connectedDeviceId, deviceId, StringComparison.Ordinal)) return;
         CloseDevice();
+        ConnectCore(deviceId);
+    }, cancellationToken);
+
+    public Task ReconnectAsync(string deviceId, CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
+    {
+        try { CloseDevice(); }
+        catch (Exception exception) { Logger.Warn(exception, "重连大恒相机前关闭旧连接失败，继续重新枚举设备"); }
+        ConnectCore(deviceId);
+    }, cancellationToken);
+
+    private void ConnectCore(string deviceId)
+    {
         List<IGXDeviceInfo> devices = GetDeviceInfos();
         IGXDeviceInfo selected = devices.FirstOrDefault(info =>
             string.Equals(info.GetSN(), deviceId, StringComparison.Ordinal))
@@ -85,7 +121,7 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
             CloseDevice();
             throw;
         }
-    }, cancellationToken);
+    }
 
     public Task StartCaptureAsync(CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
     {

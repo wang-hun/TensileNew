@@ -257,6 +257,7 @@ public partial class MainWindow : Window
         VisionCameraPanel.DetectionImageFailed = _visionSoftware.ImagePublishFailed;
         _visionCameraAvailable = cameraService is not null;
         VisionCameraPanel.SetBrand(cameraBrand);
+        VisionCameraPanel.ConnectionLost += VisionCameraPanel_ConnectionLost;
         if (cameraService is not null)
             VisionCameraPanel.Configure(
                 cameraService,
@@ -973,6 +974,44 @@ public partial class MainWindow : Window
     {
         ShowError(message);
         MessageBox.Error(message, "摄像头连接失败");
+    }
+
+    private void VisionCameraPanel_ConnectionLost(string message)
+    {
+        if (_isClosing) return;
+        _ = Dispatcher.BeginInvoke(() => ShowVisionCameraConnectionError(message));
+    }
+
+    private void ShowVisionCameraConnectionError(string message)
+    {
+        if (_isClosing) return;
+        ShowError(message);
+        Dialog.Show(new VisionCameraConnectionErrorDialog(ReconnectVisionCameraAsync, message));
+    }
+
+    private async Task ReconnectVisionCameraAsync()
+    {
+        if (_isClosing) return;
+        try
+        {
+            ShowInfo("正在重新连接工业相机…");
+            if (await VisionCameraPanel.ReconnectAsync())
+            {
+                ShowSuccess("工业相机已重新连接");
+                return;
+            }
+
+            const string message = "工业相机重新连接失败，请检查设备后重试。";
+            ShowError(message);
+            _ = Dispatcher.BeginInvoke(() => ShowVisionCameraConnectionError(message));
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "工业相机重新连接失败");
+            string message = $"工业相机重新连接失败：{exception.Message}";
+            ShowError(message);
+            _ = Dispatcher.BeginInvoke(() => ShowVisionCameraConnectionError(message));
+        }
     }
 
     private void ReleaseCameraInBackground()

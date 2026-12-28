@@ -60,6 +60,7 @@ UI 入口和重试实现在 `../MainWindow/MainWindow.Network.cs`：`RunNetworkP
 仅在用户明确要求时新增 `SineDebugDataService.cs`，不得作为产品功能提交。公式、重置、连接即停止和验收边界见根 `AGENTS.md`“本地调试”。调试点只能调用 `DataAqc.Enqueue()`，不得直接写曲线、`loadModels`、`TrialDataStore` 或 `LoadDataChanged`。
 
 - 新视觉 SDK 相机的 UI、上次设备选择、图片保存路径与连续保存间隔由 `VisionCameraPanel` 持久化到 `Setting.json`；默认连续保存间隔 `0.5` 秒、开机自动设置参数开启、曝光 `30000`、增益 `16`，面板无效值回退与配置模型必须复用同一组 `SettingModel` 默认常量；仅在 `NewVisionProcessingService.IsEnabled` 时启动枚举与自动连接。`MvsCameraSdkService` 以稳定设备序列号重新解析当前索引，不能持久化即插即变的枚举索引。
+- `VisionCameraPanel` 在后台每 500ms 调用 `IVisionCameraService.CheckConnectionAsync()`；华睿用 SDK `IMV_IsOpen()`，大恒用 SDK 设备枚举确认当前序列号仍存在，不能只根据最后一帧判断。首次确认掉线时由面板事件交给 MainWindow 显示连接失败弹窗。面板顶部始终保留可手动点击的独立“重新连接相机”按钮；它与弹窗按钮都走 `VisionCameraPanel.ReconnectAsync()` / SDK `ReconnectAsync()`，在该品牌 worker 上清理旧句柄、流后重新枚举并连接所选设备，不依赖掉线检测是否已触发；普通 `ConnectAsync()` 的同设备快速返回不得作为手动重连实现。
 - 圆心实时显示使用 `VisionCameraPanel` 自己的独立计时器和 `VisionImageSaveQueue.QueueLatestAsync()` 原子覆盖固定 BMP，不得依赖或改变用户的连续保存状态；固定图写完后才能发送 `hole`，同一时刻只允许一个圆心请求在途。
 - 视觉相机 worker 的实时采集失败必须记录带原始异常的 NLog Error，再通知 UI；大恒 GetImage 的等待超时只表示本次尚未收到图像，不能因超时次数自动停采；连续无帧需节流记录带原始异常的警告，其他采集异常仍记录错误并通知 UI。日志路径由根目录 NLog.config 配置。
 

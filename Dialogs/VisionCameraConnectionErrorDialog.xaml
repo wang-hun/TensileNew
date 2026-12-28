@@ -1,0 +1,69 @@
+<UserControl x:Class="TensileNeW.VisionCameraConnectionErrorDialog"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:hc="https://handyorg.github.io/handycontrol"
+             xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
+             Width="500"
+             Background="{DynamicResource AppConnectionErrorBackgroundBrush}"
+             FontFamily="Microsoft YaHei">
+    <UserControl.Resources>
+        <Style x:Key="VisionCameraReconnectButtonStyle" TargetType="Button" BasedOn="{StaticResource ButtonPrimary}">
+            <Setter Property="Background" Value="#2FB344" />
+            <Setter Property="BorderBrush" Value="#2A9D3F" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="hc:BackgroundSwitchElement.MouseHoverBackground" Value="#37C352" />
+            <Setter Property="hc:BackgroundSwitchElement.MouseDownBackground" Value="#258F38" />
+        </Style>
+    </UserControl.Resources>
+
+    <Border Padding="28" Background="{DynamicResource AppConnectionErrorBackgroundBrush}" CornerRadius="4">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <iconPacks:PackIconBootstrapIcons Grid.RowSpan="2"
+                                              Kind="CameraVideoOffFill"
+                                              Width="42"
+                                              Height="42"
+                                              Foreground="#D03050"
+                                              VerticalAlignment="Top"
+                                              Margin="0,2,18,0" />
+            <TextBlock Grid.Column="1"
+                       Text="工业相机连接已断开"
+                       FontSize="22"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource AppConnectionErrorForegroundBrush}" />
+            <TextBlock x:Name="MessageTextBlock"
+                       Grid.Row="1"
+                       Grid.Column="1"
+                       Text="检测到工业相机掉线，请检查相机线缆和供电后重新连接。"
+                       FontSize="16"
+                       Foreground="{DynamicResource AppConnectionErrorForegroundBrush}"
+                       Margin="0,10,0,24"
+                       TextWrapping="Wrap" />
+            <StackPanel Grid.Row="2"
+                        Grid.Column="1"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right">
+                <Button Style="{StaticResource VisionCameraReconnectButtonStyle}"
+                        Content="重新连接相机"
+                        Width="132"
+                        Height="36"
+                        Margin="0,0,12,0"
+                        Click="Reconnect_Click" />
+                <Button Style="{StaticResource ButtonPrimary}"
+                        Content="关闭"
+                        Width="96"
+                        Height="36"
+                        Click="Close_Click" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

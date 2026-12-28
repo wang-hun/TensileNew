@@ -29,8 +29,10 @@ public interface IVisionCameraService : IAsyncDisposable
     event EventHandler<VisionCameraErrorEventArgs>? CaptureFailed;
     bool IsConnected { get; }
     bool IsCapturing { get; }
+    Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<VisionCameraDevice>> EnumerateDevicesAsync(CancellationToken cancellationToken = default);
     Task ConnectAsync(string deviceId, CancellationToken cancellationToken = default);
+    Task ReconnectAsync(string deviceId, CancellationToken cancellationToken = default);
     Task StartCaptureAsync(CancellationToken cancellationToken = default);
     Task StopCaptureAsync(CancellationToken cancellationToken = default);
     Task<VisionCameraParameters> GetParametersAsync(CancellationToken cancellationToken = default);

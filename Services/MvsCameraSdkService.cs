@@ -43,10 +43,38 @@ public sealed class MvsCameraSdkService : IVisionCameraService
     public Task<IReadOnlyList<VisionCameraDevice>> EnumerateDevicesAsync(CancellationToken ct = default) =>
         RunOnWorkerAsync(EnumerateDevicesCore, ct);
 
+    public Task<bool> CheckConnectionAsync(CancellationToken ct = default) => RunOnWorkerAsync(() =>
+    {
+        if (!_connected || !_handle) return false;
+
+        bool isOpen;
+        try { isOpen = _camera.IMV_IsOpen(); }
+        catch (Exception exception)
+        {
+            Logger.Warn(exception, "华睿相机连接状态查询失败；设备序列号：{0}", _connectedDeviceId);
+            isOpen = false;
+        }
+
+        if (!isOpen) MarkDisconnectedCore();
+        return isOpen;
+    }, ct);
+
     public Task ConnectAsync(string deviceId, CancellationToken ct = default) => RunOnWorkerAsync(() =>
     {
         if (_capturing && !string.Equals(_connectedDeviceId, deviceId, StringComparison.Ordinal)) StopCaptureCore();
         if (_connected && string.Equals(_connectedDeviceId, deviceId, StringComparison.Ordinal)) return;
+        DisconnectCore();
+        ConnectCore(deviceId);
+    }, ct);
+
+    public Task ReconnectAsync(string deviceId, CancellationToken ct = default) => RunOnWorkerAsync(() =>
+    {
+        DisconnectCore();
+        ConnectCore(deviceId);
+    }, ct);
+
+    private void ConnectCore(string deviceId)
+    {
         if (_connected)
         {
             Check(_camera.IMV_Close(), "断开相机");
@@ -85,7 +113,7 @@ public sealed class MvsCameraSdkService : IVisionCameraService
             _handle = false;
             throw;
         }
-    }, ct);
+    }
 
     public Task StartCaptureAsync(CancellationToken ct = default) => RunOnWorkerAsync(() =>
     {
@@ -294,6 +322,46 @@ public sealed class MvsCameraSdkService : IVisionCameraService
         _capturing = false;
         Check(_camera.IMV_StopGrabbing(), "结束采集");
         _grabberStarted = false;
+    }
+
+    private void DisconnectCore()
+    {
+        if (_grabberStarted)
+        {
+            try { StopCaptureCore(); }
+            catch (Exception exception) { Logger.Warn(exception, "重连华睿相机前停止采集失败"); }
+        }
+
+        if (_connected)
+        {
+            try { Check(_camera.IMV_Close(), "断开相机"); }
+            catch (Exception exception) { Logger.Warn(exception, "重连华睿相机前关闭连接失败"); }
+        }
+
+        _capturing = false;
+        _grabberStarted = false;
+        _connected = false;
+        _connectedDeviceId = null;
+        if (_handle)
+        {
+            try { Check(_camera.IMV_DestroyHandle(), "释放相机句柄"); }
+            catch (Exception exception) { Logger.Warn(exception, "重连华睿相机前释放句柄失败"); }
+            finally { _handle = false; }
+        }
+    }
+
+    private void MarkDisconnectedCore()
+    {
+        _capturing = false;
+        _grabberStarted = false;
+        _connected = false;
+        _connectedDeviceId = null;
+        if (_handle)
+        {
+            try { _camera.IMV_DestroyHandle(); }
+            catch (Exception exception) { Logger.Warn(exception, "释放掉线的华睿相机句柄失败"); }
+            finally { _handle = false; }
+        }
     }
 
     private void Check(int result, string action)
