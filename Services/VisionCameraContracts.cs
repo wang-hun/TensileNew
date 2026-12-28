@@ -69,8 +69,15 @@ public interface IVisionCameraService : IAsyncDisposable
     event EventHandler<VisionCameraErrorEventArgs>? CaptureFailed;
     bool IsConnected { get; }
     bool IsCapturing { get; }
+    /// <summary>
+    /// Queries the SDK's device-presence state on the camera worker thread.
+    /// A false result means the current handle is no longer usable and the
+    /// implementation has released its disconnected resources.
+    /// </summary>
+    Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<VisionCameraDevice>> EnumerateDevicesAsync(CancellationToken cancellationToken = default);
     Task ConnectAsync(string deviceId, CancellationToken cancellationToken = default);
+    Task ReconnectAsync(string deviceId, CancellationToken cancellationToken = default);
     Task StartCaptureAsync(CancellationToken cancellationToken = default);
     Task StopCaptureAsync(CancellationToken cancellationToken = default);
     bool TryRequestGray8Snapshot();

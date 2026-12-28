@@ -17,7 +17,9 @@
     <FileVersion>2.3.7.2611</FileVersion>
     <InformationalVersion>V2.3.7.2611 B-波纹度特供</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <CameraSdkBrand Condition="'$(CameraSdkBrand)' == '' and '$(Configuration)' == 'Debug'">Both</CameraSdkBrand>
     <CameraSdkBrand Condition="'$(CameraSdkBrand)' == ''">MVS</CameraSdkBrand>
+    <PlatformTarget Condition="'$(CameraSdkBrand)' == 'Both'">x64</PlatformTarget>
     <DefineConstants Condition="'$(CameraSdkBrand)' == 'MVS'">$(DefineConstants);CAMERA_MVS_ONLY</DefineConstants>
     <DefineConstants Condition="'$(CameraSdkBrand)' == 'Daheng'">$(DefineConstants);CAMERA_DAHENG_ONLY</DefineConstants>
   </PropertyGroup>
@@ -32,18 +34,18 @@
     <Compile Remove="Services\DahengCameraSdkService.cs" Condition="'$(CameraSdkBrand)' == 'MVS'" />
     <Content Remove="CameraSdk\**\*" />
     <None Remove="CameraSdk\**\*" />
-    <Reference Include="MVSDK_Net" Condition="'$(CameraSdkBrand)' == 'MVS'">
+    <Reference Include="MVSDK_Net" Condition="'$(CameraSdkBrand)' == 'MVS' or '$(CameraSdkBrand)' == 'Both'">
       <HintPath>CameraSdk\MVS\MVSDK_Net.dll</HintPath>
       <Private>true</Private>
     </Reference>
-    <Reference Include="GxIAPINET" Condition="'$(CameraSdkBrand)' == 'Daheng'">
+    <Reference Include="GxIAPINET" Condition="'$(CameraSdkBrand)' == 'Daheng' or '$(CameraSdkBrand)' == 'Both'">
       <HintPath>CameraSdk\Daheng\GxIAPINET.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>
 
   <Target Name="ValidateCameraSdkBrand" BeforeTargets="PrepareForBuild" Condition="'$(CameraSdkBrand)' != 'MVS' and '$(CameraSdkBrand)' != 'Daheng'">
-    <Error Text="CameraSdkBrand must be exactly MVS or Daheng; dual-brand builds are not supported." />
+    <Error Condition="'$(CameraSdkBrand)' != 'Both' or '$(Configuration)' != 'Debug'" Text="CameraSdkBrand must be MVS or Daheng; Both is available only for Debug." />
   </Target>
 
   <ItemGroup>

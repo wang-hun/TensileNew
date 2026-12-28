@@ -6,6 +6,7 @@
 |---|---|---|---|
 | 启动等待 | `StartupWaitWindow.xaml.cs` | `StartupWaitWindow`、`BackgroundStartupWaitWindow` | 启动流程见 `../App.xaml.cs`；后台等待窗使用独立 STA Dispatcher |
 | 连接失败 | `ConnectionErrorDialog.xaml.cs` | 网络探测请求事件 | 由 `MainWindow.Network` 接手 UAC 与 PLC 重连 |
+| 工业相机掉线 | `CameraConnectionErrorDialog.xaml.cs` | 掉线提示与重新连接请求事件 | 由 `MainWindow` 调用 `VisionCameraPanel.ReconnectAsync()`；弹窗不直接创建或操作 SDK |
 | PIN / 隐藏入口 | `SettingsPinDialog.xaml.cs`、`SettingsPinWindow.xaml.cs` | PIN 验证与事件透传 | `MainWindow.LogoImage_MouseLeftButtonDown()` 订阅；算法导入只调用离线服务 |
 | 曲线设置 / 清理 | `ChartSettingsWindow.xaml.cs`、`CurveFilterWindow.xaml.cs`、`ClearPlotConfirmDialog.xaml.cs` | 设置值、用户确认 | 窗口传入对应 `LoadPlotController`，遵循 `../Services/AGENTS.md` |
 | 公式2修正系数 | `../MainWindow.xaml`、`../MainWindow.xaml.cs`、`Reference2CorrectionFactorWindow.xaml(.cs)` | 主窗口“变量”页中的“设置α”按钮打开系数弹窗并返回确认值 | `VariableWindow` 仅显示变量列表；`MainWindow` 更新相机面板并通过设置模型保存到 `Setting.json` |

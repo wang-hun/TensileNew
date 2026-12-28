@@ -230,6 +230,7 @@ public partial class MainWindow : Window
         DataAqc.ChartCleared += OnTrialDataCleared;
         DataAqc.LoadDataBatchChanged += OnTwoStageLoadDataBatchChanged;
         VisionCameraPanel.EmergencyStopRequested += VisionCameraPanel_EmergencyStopRequested;
+        VisionCameraPanel.ConnectionLost += VisionCameraPanel_ConnectionLost;
         DataAqc.UiBatchApplied += OnUiBatchApplied;
         Title = GetWindowTitle();
         _loadPlotController = new LoadPlotController(
@@ -588,6 +589,7 @@ public partial class MainWindow : Window
         DataAqc.ChartCleared -= OnTrialDataCleared;
         DataAqc.LoadDataBatchChanged -= OnTwoStageLoadDataBatchChanged;
         VisionCameraPanel.EmergencyStopRequested -= VisionCameraPanel_EmergencyStopRequested;
+        VisionCameraPanel.ConnectionLost -= VisionCameraPanel_ConnectionLost;
         _viewModel.SaveSettings();
         MainViewModel.StopConsumers();
         HandleRuntimeDataSaveOnExit();
@@ -815,6 +817,50 @@ public partial class MainWindow : Window
         _cameraCaptureService.CaptureFailed += CameraCaptureService_CaptureFailed;
         SetCameraPreviewSource(_cameraCaptureService.CurrentBitmap);
         ReportHomeCameraDisplayDemand();
+    }
+
+    private void VisionCameraPanel_ConnectionLost(string message)
+    {
+        if (_isClosing)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(() => ShowIndustrialCameraConnectionError(message));
+    }
+
+    private void ShowIndustrialCameraConnectionError(string message)
+    {
+        ShowError(message);
+        Dialog.Show(new CameraConnectionErrorDialog(ReconnectIndustrialCameraAsync));
+    }
+
+    private async Task ReconnectIndustrialCameraAsync()
+    {
+        if (_isClosing)
+        {
+            return;
+        }
+
+        try
+        {
+            ShowInfo("正在重新连接工业相机…");
+            bool connected = await VisionCameraPanel.ReconnectAsync();
+            if (connected)
+            {
+                ShowSuccess("工业相机已重新连接");
+                return;
+            }
+
+            ShowError("工业相机重新连接失败，请检查设备后重试。");
+            _ = Dispatcher.BeginInvoke(() => ShowIndustrialCameraConnectionError("工业相机仍未连接。"));
+        }
+        catch (Exception exception)
+        {
+            Logger.Error(exception, "工业相机重新连接失败");
+            ShowError($"工业相机重新连接失败：{exception.Message}");
+            _ = Dispatcher.BeginInvoke(() => ShowIndustrialCameraConnectionError("工业相机仍未连接。"));
+        }
     }
 
     private async Task InitializeCameraAfterMainWindowShownAsync()

@@ -56,10 +56,52 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
     public Task<IReadOnlyList<VisionCameraDevice>> EnumerateDevicesAsync(CancellationToken cancellationToken = default) =>
         RunOnWorkerAsync(EnumerateDevicesCore, cancellationToken);
 
+    public Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
+    {
+        if (!_connected || string.IsNullOrWhiteSpace(_connectedDeviceId))
+        {
+            return false;
+        }
+
+        // Galaxy does not expose a reliable managed IsOpen property.  Its
+        // discovery list is the SDK's authoritative online/offline signal:
+        // the selected serial number disappears as soon as the device drops.
+        bool present;
+        try
+        {
+            present = GetDeviceInfos().Any(info =>
+                string.Equals(info.GetSN(), _connectedDeviceId, StringComparison.Ordinal));
+        }
+        catch (Exception exception)
+        {
+            Logger.Warn(exception, "大恒相机设备状态查询失败；设备序列号：{0}", _connectedDeviceId);
+            present = false;
+        }
+
+        if (!present)
+        {
+            MarkDisconnectedCore();
+        }
+
+        return present;
+    }, cancellationToken);
+
     public Task ConnectAsync(string deviceId, CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
     {
         if (_connected && string.Equals(_connectedDeviceId, deviceId, StringComparison.Ordinal)) return;
         CloseDevice();
+        ConnectCore(deviceId);
+    }, cancellationToken);
+
+    public Task ReconnectAsync(string deviceId, CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
+    {
+        try { CloseDevice(); }
+        catch (Exception exception) { Logger.Warn(exception, "重连大恒相机前关闭旧连接失败，继续重新枚举设备"); }
+        ConnectCore(deviceId);
+    }, cancellationToken);
+
+    private void ConnectCore(string deviceId)
+    {
         List<IGXDeviceInfo> devices = GetDeviceInfos();
         IGXDeviceInfo selected = devices.FirstOrDefault(info =>
             string.Equals(info.GetSN(), deviceId, StringComparison.Ordinal))
@@ -81,7 +123,7 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
             CloseDevice();
             throw;
         }
-    }, cancellationToken);
+    }
 
     public Task StartCaptureAsync(CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
     {
@@ -335,6 +377,30 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
                     _connectedDeviceId = null;
                 }
             }
+        }
+    }
+
+    private void MarkDisconnectedCore()
+    {
+        CancelGray8SnapshotRequest();
+        FailPendingSave(new InvalidOperationException("大恒相机已掉线。"));
+        _capturing = false;
+
+        try { _features?.GetCommandFeature("AcquisitionStop").Execute(); }
+        catch (Exception exception) { Logger.Debug(exception, "大恒掉线后停止采集命令失败"); }
+        try { _stream?.StopGrab(); }
+        catch (Exception exception) { Logger.Debug(exception, "大恒掉线后停止数据流失败"); }
+        try { _stream?.Close(); }
+        catch (Exception exception) { Logger.Debug(exception, "释放掉线的大恒相机数据流失败"); }
+        finally { _stream = null; }
+        try { _device?.Close(); }
+        catch (Exception exception) { Logger.Debug(exception, "释放掉线的大恒相机设备失败"); }
+        finally
+        {
+            _device = null;
+            _features = null;
+            _connected = false;
+            _connectedDeviceId = null;
         }
     }
 
