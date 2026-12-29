@@ -15,7 +15,7 @@
 | 数值输入校验 | `MainWindow.InputValidation.cs` | `DecimalBox_*()`、`ShutdownRatioBox_*()`、`TryNormalizeDecimalInput()` | 只负责 UI 规范化和错误样式，不在此处写 PLC |
 | 曲线和表格 | `../MainWindow.xaml.cs` | `InitializePlot()`、`ResetPlot()`、`RefreshPlot()`、`OpenPlotWindow()`、`LoadItems_ListChanged()`、`ScrollMainLoadDataToLatest()` | `LoadPlotController` 是绘图状态所有者；禁止主窗体绕过控制器管理曲线系列 |
 | 现有摄像头预览 | `../MainWindow.xaml.cs` | `InitializeCameraPreview()`、`InitializeCameraAfterMainWindowShownAsync()`、`ApplySelectedCameraAsync()`、`ReleaseCameraInBackground()` | 独立于视觉处理 SDK 相机；生命周期由 `CameraCaptureService` 管理 |
-| 视觉处理相机视图 | `../MainWindow.xaml`、`../Controls/VisionCameraPanel.xaml` | `ChartMode_Click()`、`CameraMode_Click()`、`VisionCameraPanel` | 同区域切换曲线/SDK相机；按钮显示与二段速一致，受 `NewVisionProcessingService.IsEnabled` 控制；面板中文显示并持久化上次设备，模块启用时自动枚举并重连；顶部只保留“寻找相机”和“连接相机”（始终强制重连）按钮、连接状态灯与文字；面板每 500ms 异步检查 SDK 连接状态，掉线事件由主窗展示连接失败弹窗；手动按钮与弹窗都调用面板 `ReconnectAsync()`，PLC 重连仍为独立顶栏操作 |
+| 视觉处理相机视图 | `../MainWindow.xaml`、`../Controls/VisionCameraPanel.xaml` | `ChartMode_Click()`、`CameraMode_Click()`、`VisionCameraPanel` | 同区域切换曲线/SDK相机；按钮显示与二段速一致，受 `NewVisionProcessingService.IsEnabled` 控制；面板中文显示并持久化上次设备，模块启用时自动枚举并重连；顶栏依次排列查找与连接／重连、实时采集切换和曝光增益设置，状态紧跟对应按钮；手动连接入口始终复用强制重连；面板每 500ms 异步检查 SDK 连接状态，掉线事件由主窗展示连接失败弹窗；手动按钮与弹窗都调用面板 `ReconnectAsync()`，PLC 重连仍为独立顶栏操作 |
 | 视觉缺陷结果 | `../Dialogs/VisionDefectWindow.xaml`、`VisionDefectWindow.ShowResult()`、`UpdateVisionPhysicalDimensionsAsync()` | `VisionDefectAnnotation`、`RingPhysicalCalibration` | 缺陷窗展示传入图片、原图像素坐标框及同一行、统一字号的圆环内直径、圆环外直径、厚度三项，数值保留两位小数并使用 mm 单位，不执行检测或 PLC 操作；主窗解析并复用 TCP stop 位移，在 PLC 停止确认后展示窗体并查询一次 `radius`；保留原公式1计算和 `RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter()` 的 `Ddisplay=Do-t*k` 修正，其中 `t=(Do-Di)/2`、`k=VisionRingInnerDiameterCorrectionThicknessMultiplier`；参考值2仍以原位移加原计算厚度带入公式1，最终显示内径为修正后原内径与（参考值2内径+参考值2厚度）的平均值，显示外径为最终内径加 `1.8*t`，显示厚度为显示外径与显示内径之差的一半；参考值2和原计算厚度仅用于后台运算，不显示。公式编号和求得量见 `../Services/AGENTS.md`；查询/计算失败不影响停机或已有结果 |
 | 试验控制 / 复位 | `../MainWindow.xaml.cs` | `StartTensile_Click()`、`Stop_Click()`、`Reset_Click()`、`PerformDataResetAsync()`、`OnTrialDataCleared()` | PLC 命令交给 `MainViewModel`；数据重置 / 完全复位只建立新二段速试验边界，不在复位事件中写速度 |
 | 二段速 | `../MainWindow.xaml.cs` | `TwoStageSpeed_Click()`、`EnsureDisplacementTwoStageFirstSpeedBeforeNewTrialAsync()`、`OnDataCollectionStarted()`、`OnTwoStageLoadDataBatchChanged()`、`SwitchDisplacementTwoStageSpeedAsync()` | 一套配方参数；开始新试验时先写第一速度再发送拉伸命令，位移达到阈值只写第二速度并启动视觉检测；同一次复位边界内只切换一次。旧 `SwitchToSecondStageAsync()` 等源码由固定关闭开关隔离 |
@@ -26,6 +26,8 @@
 | 隐藏入口 / 调试导入 | `../MainWindow.xaml.cs` | `LogoImage_MouseLeftButtonDown()`、`RunDebugAlgorithmDataImportAsync()` | PIN 事件边界见 `../Dialogs/AGENTS.md`；算法规则见根索引 |
 
 ## 结构改动规则
+
+- 工业相机底部只保留一个保存操作区：路径、浏览、打开目录和单张保存相邻，连续保存的间隔与启停同组。空间足够时同一行，窄时整组换行；状态只在有内容时占行。预览占用全部剩余高度，「重置视图」在预览内。不得引入另一分支的模板识别和几何分析区。
 
 - `MainWindow.xaml` 的事件名必须仍能在任意 `MainWindow` partial 中找到；移动事件处理器时核验 XAML 绑定。
 - partial 之间共享字段会形成隐式耦合。只有同一 UI 生命周期 / 状态域才放在同一个 partial；跨域协作优先提取 `Services/` 服务并通过参数、事件或接口连接。

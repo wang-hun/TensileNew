@@ -37,6 +37,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private double _automaticExposure = SettingModel.DefaultVisionCameraExposure;
     private double _automaticGain = SettingModel.DefaultVisionCameraGain;
     private bool _isRefreshingDevices;
+    private bool? _captureTransitionStarting;
+    private string? _captureActionError;
     private readonly VisionImageSaveQueue _imageSaveQueue = new();
     private string? _saveQueueFailure;
     private bool _continuousSavingRequested;
@@ -79,6 +81,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         InitializeComponent();
         CameraImageCanvas.RenderTransform = new TransformGroup { Children = { _imageScale, _imageTranslation } };
         SavePathTextBox.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ECS");
+        IntervalTextBox.Text = SettingModel.DefaultVisionCameraSaveIntervalSeconds.ToString(CultureInfo.InvariantCulture);
         _parameterTimer.Tick += async (_, _) => await ReadParametersAsync(false);
         _saveTimer.Tick += async (_, _) => await QueueContinuousImageAsync();
         _centerDebugTimer.Tick += async (_, _) => await QueueCenterDebugImageAsync();
@@ -89,9 +92,28 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void PanelLayout_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        FooterScale.MaxHeight = Math.Max(0,
-            e.NewSize.Height - PanelLayout.RowDefinitions[0].ActualHeight - MinimumPreviewHeight
-            - CameraPreviewBorder.Margin.Bottom);
+        bool stacked = e.NewSize.Width < 600;
+        Grid.SetColumnSpan(SavePathRow, stacked ? 2 : 1);
+        Grid.SetColumn(ContinuousSaveRow, stacked ? 0 : 1);
+        Grid.SetColumnSpan(ContinuousSaveRow, stacked ? 2 : 1);
+        Grid.SetRow(ContinuousSaveRow, stacked ? 1 : 0);
+        ContinuousSaveRow.Margin = stacked ? new Thickness(0, 4, 0, 0) : new Thickness(12, 0, 0, 0);
+        UpdateSaveOperationsHeight();
+    }
+
+    private void CameraToolbar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateSaveOperationsHeight();
+
+    private void UpdateSaveOperationsHeight()
+    {
+        double available = Math.Max(0, PanelLayout.ActualHeight - CameraToolbarContent.ActualHeight
+            - CameraToolbarContent.Margin.Bottom - CameraPreviewBorder.Margin.Bottom);
+        SaveOperations.MaxHeight = available - Math.Min(MinimumPreviewHeight, available / 2);
+    }
+
+    private void SetConnectionStatus(string summary, string? detail = null)
+    {
+        ConnectionStatusText.Text = summary;
+        ConnectionStatusBadge.ToolTip = detail ?? summary;
     }
 
     public void Configure(IVisionCameraService service, VisionCameraPreferences preferences, Action<VisionCameraPreferences> savePreferences,
@@ -395,7 +417,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         CameraImage.Source = null;
         ImageHintText.Text = "检测到相机已掉线，请重新连接相机。";
         ImageHintPanel.Visibility = Visibility.Visible;
-        ConnectionStatusText.Text = "相机已掉线";
+        SetConnectionStatus("已掉线", "相机已掉线");
         SetStatus("工业相机连接已断开");
         UpdateControlAvailability();
         ConnectionLost?.Invoke("检测到工业相机已掉线，请检查设备连接和供电后重试。");
@@ -405,9 +427,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         if (_service is null) return;
         _isRefreshingDevices = true;
-        FindDevicesButton.IsEnabled = false;
-        ReconnectButton.IsEnabled = false;
-        ConnectionStatusText.Text = "正在搜索相机…";
+        UpdateControlAvailability();
+        SetConnectionStatus("搜索中…", "正在搜索相机…");
         try
         {
             IReadOnlyList<VisionCameraDevice> devices = await _service.EnumerateDevicesAsync();
@@ -422,8 +443,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             CameraModelChanged?.Invoke(GetModelName(_selectedDevice?.DisplayName));
             if (devices.Count == 0)
             {
-                ConnectionStatusText.Text = "未发现相机";
-                ImageHintText.Text = "未发现相机，请检查相机供电和连接后点击“寻找相机”。";
+                SetConnectionStatus("未发现", "未发现相机");
+                ImageHintText.Text = "未发现相机，请检查相机供电和连接后点击“查找相机”。";
                 return;
             }
 
@@ -433,14 +454,15 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             }
             else if (preferredDevice is null)
             {
-                ConnectionStatusText.Text = $"已发现相机：{_selectedDevice?.DisplayName}";
+                SetConnectionStatus("已找到", $"已发现相机：{_selectedDevice?.DisplayName}");
                 ImageHintText.Text = "已发现可用相机，点击“连接相机”即可连接。";
                 return;
             }
             else
             {
                 bool alreadyConnected = _service.IsConnected && string.Equals(preferredDevice.Id, _connectedDeviceId, StringComparison.Ordinal);
-                ConnectionStatusText.Text = alreadyConnected ? $"已连接：{preferredDevice.DisplayName}" : "已找到上次使用的相机";
+                SetConnectionStatus(alreadyConnected ? "已连接" : "已找到",
+                    alreadyConnected ? $"已连接：{preferredDevice.DisplayName}" : "已找到上次使用的相机");
                 ImageHintText.Text = alreadyConnected
                     ? "相机已连接，可开始实时采集。"
                     : "找到上次使用的相机，点击“连接相机”即可开始使用。";
@@ -448,7 +470,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
         catch (Exception exception)
         {
-            ConnectionStatusText.Text = "搜索相机失败";
+            SetConnectionStatus("搜索失败", "搜索相机失败");
             SetStatus($"搜索相机失败：{exception.Message}");
         }
         finally
@@ -473,6 +495,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         if (_isReleasing || _service is null || _selectedDevice is not VisionCameraDevice device) return;
         _isConnecting = true;
+        _captureActionError = null;
         _parameterTimer.Stop();
         _saveTimer.Stop();
         if (forceReconnect)
@@ -486,9 +509,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             CameraImage.Source = null;
             ImageHintPanel.Visibility = Visibility.Visible;
         }
-        FindDevicesButton.IsEnabled = false;
-        ReconnectButton.IsEnabled = false;
-        ConnectionStatusText.Text = isAutomatic ? "正在自动连接…" : forceReconnect ? "正在重新连接相机…" : _service.IsConnected ? "正在切换相机…" : "正在连接相机…";
+        UpdateControlAvailability();
+        SetConnectionStatus("连接中…", isAutomatic ? "正在自动连接…" : forceReconnect ? "正在重新连接相机…" : _service.IsConnected ? "正在切换相机…" : "正在连接相机…");
         try
         {
             bool switchingDevice = _service.IsConnected && !string.Equals(_connectedDeviceId, device.Id, StringComparison.Ordinal);
@@ -512,7 +534,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             Interlocked.Exchange(ref _hasConnected, 1);
             Interlocked.Exchange(ref _connectionLossReported, 0);
             _parametersEdited = false;
-            ConnectionStatusText.Text = $"已连接：{device.DisplayName}";
+            SetConnectionStatus("已连接", $"已连接：{device.DisplayName}");
             SavePreferences(device);
             bool autoSetAttempted = _autoSetParameters;
             if (autoSetAttempted)
@@ -560,7 +582,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 _connectedDeviceId = null;
                 Interlocked.Exchange(ref _hasConnected, 0);
             }
-            ConnectionStatusText.Text = "连接失败";
+            SetConnectionStatus("连接失败");
             ImageHintText.Text = isAutomatic
                 ? "上次使用的相机暂不可用，请检查设备后点击“连接相机”重试。"
                 : "相机连接失败，请确认设备后重试。";
@@ -579,18 +601,22 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         bool connected = _service?.IsConnected == true;
         bool capturing = _service?.IsCapturing == true;
-        ReconnectButton.IsEnabled = !_isConnecting && !_isRefreshingDevices && _service is not null;
+        bool cameraActionsAvailable = !_isConnecting && !_isRefreshingDevices && !_isReleasing && !_captureTransitionStarting.HasValue && _service is not null;
+        bool reconnect = connected || !string.IsNullOrWhiteSpace(_preferences.DeviceId) || !string.IsNullOrWhiteSpace(_preferences.DeviceName);
+        ReconnectButton.IsEnabled = cameraActionsAvailable;
+        ConnectionActionLabel.Text = reconnect ? "重连相机" : "连接相机";
+        ReconnectActionIcon.Visibility = reconnect ? Visibility.Visible : Visibility.Collapsed;
+        ConnectActionIcon.Visibility = reconnect ? Visibility.Collapsed : Visibility.Visible;
         ExposureTextBox.IsEnabled = connected;
         GainTextBox.IsEnabled = connected;
         ApplyParametersButton.IsEnabled = connected && _parametersEdited &&
             double.TryParse(ExposureTextBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double exposure) && double.IsFinite(exposure) &&
             double.TryParse(GainTextBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double gain) && double.IsFinite(gain);
-        StartCaptureButton.IsEnabled = connected && !capturing;
-        StopCaptureButton.IsEnabled = capturing;
+        UpdateCaptureControls(connected, capturing);
         StartIntervalButton.IsEnabled = capturing && !_continuousSavingRequested && !_continuousSavePending;
         StopIntervalButton.IsEnabled = _continuousSavingRequested;
         SaveOneButton.IsEnabled = capturing && GetLatestCapturedImage() is not null && !_singleSavePending;
-        FindDevicesButton.IsEnabled = !_isRefreshingDevices && !_isConnecting && _service is not null;
+        FindDevicesButton.IsEnabled = cameraActionsAvailable;
         Color statusColor = _isConnecting || _isRefreshingDevices
             ? Color.FromRgb(245, 158, 11)
             : connected ? Color.FromRgb(34, 197, 94) : Color.FromRgb(220, 38, 38);
@@ -607,37 +633,67 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         };
         _savePreferences?.Invoke(_preferences);
     }
-    private async void StartCapture_Click(object sender, RoutedEventArgs e)
+    private void UpdateCaptureControls(bool connected, bool capturing)
     {
-        if (_service is null) return;
-        lock (_frameDispatchLock) _latestCapturedImage = null;
-        try
+        CaptureToggleButton.IsEnabled = connected && !_isReleasing && !_isConnecting && !_isRefreshingDevices && !_captureTransitionStarting.HasValue;
+        bool showStop = connected && capturing;
+        StartCaptureIcon.Visibility = showStop ? Visibility.Collapsed : Visibility.Visible;
+        StopCaptureIcon.Visibility = showStop ? Visibility.Visible : Visibility.Collapsed;
+        CaptureActionLabel.Text = showStop ? "结束实时采集" : "开始实时采集";
+        (CaptureStatusText.Text, CaptureStatusIndicator.Fill) = (connected, _captureTransitionStarting, capturing, _captureActionError) switch
         {
-            await _service.StartCaptureAsync();
-            if (_centerDebugRequested) _centerDebugTimer.Start();
-            StartCaptureButton.IsEnabled = false;
-            StopCaptureButton.IsEnabled = true;
-            ImageHintPanel.Visibility = Visibility.Collapsed;
-            SetStatus("实时采集已开始");
-            UpdateControlAvailability();
-        }
-        catch (Exception exception) { SetStatus($"操作失败：{exception.Message}"); }
+            (false, _, _, _) => ("未采集", Brushes.Gray),
+            (true, true, _, _) => ("启动中…", Brushes.DodgerBlue),
+            (true, false, _, _) => ("结束中…", Brushes.DodgerBlue),
+            (true, null, true, not null) => ("仍在采集", Brushes.IndianRed),
+            (true, null, false, not null) => ("采集失败", Brushes.IndianRed),
+            (true, null, true, null) => ("采集中", Brushes.ForestGreen),
+            _ => ("未采集", Brushes.Gray)
+        };
+        CaptureStatusBadge.ToolTip = connected && _captureActionError is not null
+            ? $"{CaptureStatusText.Text}：{_captureActionError}"
+            : CaptureStatusText.Text;
     }
 
-    private async void StopCapture_Click(object sender, RoutedEventArgs e)
+    private async void CaptureToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (_service is null) return;
-        _continuousSavingRequested = false;
-        _saveTimer.Stop();
-        _centerDebugTimer.Stop();
-        ClearHoleCenterMarker();
+        if (_service is not { IsConnected: true } service || _isReleasing || _isConnecting ||
+            _isRefreshingDevices || _captureTransitionStarting.HasValue) return;
+
+        bool starting = !service.IsCapturing;
+        _captureTransitionStarting = starting;
+        _captureActionError = null;
+        UpdateControlAvailability();
         try
         {
-            await _service.StopCaptureAsync();
-            SetStatus("实时采集已结束");
+            if (starting)
+            {
+                lock (_frameDispatchLock) _latestCapturedImage = null;
+                await service.StartCaptureAsync();
+                if (_centerDebugRequested) _centerDebugTimer.Start();
+                ImageHintPanel.Visibility = Visibility.Collapsed;
+                SetStatus("实时采集已开始");
+            }
+            else
+            {
+                _continuousSavingRequested = false;
+                _saveTimer.Stop();
+                _centerDebugTimer.Stop();
+                ClearHoleCenterMarker();
+                await service.StopCaptureAsync();
+                SetStatus("实时采集已结束");
+            }
+        }
+        catch (Exception exception)
+        {
+            _captureActionError = exception.Message;
+            SetStatus($"操作失败：{exception.Message}");
+        }
+        finally
+        {
+            _captureTransitionStarting = null;
             UpdateControlAvailability();
         }
-        catch (Exception exception) { SetStatus($"操作失败：{exception.Message}"); }
     }
 
     private async Task ReadParametersAsync(bool showStatus)
@@ -1175,4 +1231,69 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void SetStatus(string text) => OperationStatusText.Text = text;
     private void SetSaveStatus(string text) => SaveStatusText.Text = text;
+}
+
+public sealed class CameraToolbarLayout : System.Windows.Controls.Panel
+{
+    private const double ColumnGap = 12;
+    private const double RowGap = 6;
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        foreach (UIElement group in InternalChildren)
+            group.Measure(new Size(double.PositiveInfinity, availableSize.Height));
+
+        double width = 0;
+        double height = 0;
+        foreach (var row in GetRows(availableSize.Width))
+        {
+            width = Math.Max(width, row.Width);
+            height += (row.Start > 0 ? RowGap : 0) + row.Height;
+        }
+        return new Size(Math.Min(width, availableSize.Width), height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        double top = 0;
+        foreach (var row in GetRows(finalSize.Width))
+        {
+            double gapWidth = (row.End - row.Start - 1) * ColumnGap;
+            double contentWidth = row.Width - gapWidth;
+            double extraWidth = Math.Max(0, finalSize.Width - row.Width);
+            double left = 0;
+            for (int index = row.Start; index < row.End; index++)
+            {
+                UIElement group = InternalChildren[index];
+                double preferredWidth = group.DesiredSize.Width;
+                double groupWidth = preferredWidth + (contentWidth > 0 ? extraWidth * preferredWidth / contentWidth : 0);
+                group.Arrange(new Rect(left, top, groupWidth, row.Height));
+                left += groupWidth + ColumnGap;
+            }
+            top += row.Height + RowGap;
+        }
+        return finalSize;
+    }
+
+    private IEnumerable<(int Start, int End, double Width, double Height)> GetRows(double availableWidth)
+    {
+        int start = 0;
+        double width = 0;
+        double height = 0;
+        for (int index = 0; index < InternalChildren.Count; index++)
+        {
+            Size size = InternalChildren[index].DesiredSize;
+            if (index > start && width + ColumnGap + size.Width > availableWidth)
+            {
+                yield return (start, index, width, height);
+                start = index;
+                width = 0;
+                height = 0;
+            }
+            width += (index > start ? ColumnGap : 0) + size.Width;
+            height = Math.Max(height, size.Height);
+        }
+        if (start < InternalChildren.Count)
+            yield return (start, InternalChildren.Count, width, height);
+    }
 }
