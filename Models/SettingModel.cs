@@ -14,7 +14,7 @@ namespace TensileNeW.Models
         public const string DefaultVisionCameraSavePath = @"D:\ECS_picture";
         public const double DefaultVisionCameraSaveIntervalSeconds = 0.5d;
         public const bool DefaultVisionCameraAutoSetParameters = true;
-        public const double DefaultVisionCameraExposure = 30000d;
+        public const double DefaultVisionCameraExposure = 16000d;
         public const double DefaultVisionCameraGain = 16d;
         public const bool DefaultVisionSoftwareEnabled = true;
         public const double DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier = 0.5d;
