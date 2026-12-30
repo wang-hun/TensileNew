@@ -80,7 +80,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     {
         InitializeComponent();
         CameraImageCanvas.RenderTransform = new TransformGroup { Children = { _imageScale, _imageTranslation } };
-        SavePathTextBox.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ECS");
+        SavePathTextBox.Text = SettingModel.DefaultVisionCameraSavePath;
         IntervalTextBox.Text = SettingModel.DefaultVisionCameraSaveIntervalSeconds.ToString(CultureInfo.InvariantCulture);
         _parameterTimer.Tick += async (_, _) => await ReadParametersAsync(false);
         _saveTimer.Tick += async (_, _) => await QueueContinuousImageAsync();
@@ -131,7 +131,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         AutoSetParametersCheckBox.IsChecked = _autoSetParameters;
         _parameterSettingsInitialized = true;
         SavePathTextBox.Text = string.IsNullOrWhiteSpace(preferences.SavePath)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ECS")
+            ? SettingModel.DefaultVisionCameraSavePath
             : preferences.SavePath;
         double intervalSeconds = double.IsFinite(preferences.SaveIntervalSeconds) && preferences.SaveIntervalSeconds > 0
             ? preferences.SaveIntervalSeconds
@@ -1042,7 +1042,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (string.IsNullOrWhiteSpace(directory)) { SetSaveStatus("请先选择图片保存路径。"); return; }
         try
         {
-            await Task.Run(() => Directory.CreateDirectory(directory));
+            await Task.Run(() => VisionImageSaveQueue.EnsureSaveDirectory(directory));
             await Task.Run(() => Process.Start(new ProcessStartInfo(directory) { UseShellExecute = true }));
         }
         catch (Exception exception) { SetSaveStatus($"打开图片文件夹失败：{exception.Message}"); }

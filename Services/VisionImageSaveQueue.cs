@@ -145,7 +145,7 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
     {
         string? directory = Path.GetDirectoryName(filePath);
         if (string.IsNullOrWhiteSpace(directory)) throw new InvalidOperationException("图片保存路径无效。");
-        Directory.CreateDirectory(directory);
+        EnsureSaveDirectory(directory);
         if (nativeSave is not null)
         {
             nativeSave(filePath).GetAwaiter().GetResult();
@@ -155,6 +155,19 @@ public sealed class VisionImageSaveQueue : IAsyncDisposable
         encoder.Frames.Add(BitmapFrame.Create(image));
         using FileStream stream = new(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         encoder.Save(stream);
+    }
+
+    internal static void EnsureSaveDirectory(string directory)
+    {
+        string? root = Path.GetPathRoot(Path.GetFullPath(directory));
+        try
+        {
+            Directory.CreateDirectory(directory);
+        }
+        catch (IOException exception) when (!Directory.Exists(root))
+        {
+            throw new DriveNotFoundException($"保存路径所在驱动器“{root}”不可用，请选择其他保存路径。", exception);
+        }
     }
 
     private sealed record SaveRequest(BitmapSource Image, string FilePath, TaskCompletionSource<string> Completion, string? LatestPath, Action? LatestSaved, Func<bool>? MayPublish, Action<Exception>? LatestFailed, Action? LatestPublishing, Func<string, Task>? NativeSave, long QueuedAtTimestamp, bool MoveSourceToLatest);

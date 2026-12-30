@@ -11,6 +11,7 @@ namespace TensileNeW.Models
 {
     public class SettingModel: ObservableObject
     { 
+        public const string DefaultVisionCameraSavePath = @"D:\ECS_picture";
         public const double DefaultVisionCameraSaveIntervalSeconds = 0.5d;
         public const bool DefaultVisionCameraAutoSetParameters = true;
         public const double DefaultVisionCameraExposure = 30000d;
@@ -103,7 +104,7 @@ namespace TensileNeW.Models
 
         public string VisionCameraDeviceName { get; set; } = string.Empty;
 
-        public string VisionCameraSavePath { get; set; } = string.Empty;
+        public string VisionCameraSavePath { get; set; } = DefaultVisionCameraSavePath;
 
         public double VisionCameraSaveIntervalSeconds { get; set; } = DefaultVisionCameraSaveIntervalSeconds;
         public bool VisionCameraAutoSetParameters { get; set; } = DefaultVisionCameraAutoSetParameters;
