@@ -59,7 +59,7 @@ UI 入口和重试实现在 `../MainWindow/MainWindow.Network.cs`：`RunNetworkP
 
 仅在用户明确要求时新增 `SineDebugDataService.cs`，不得作为产品功能提交。公式、重置、连接即停止和验收边界见根 `AGENTS.md`“本地调试”。调试点只能调用 `DataAqc.Enqueue()`，不得直接写曲线、`loadModels`、`TrialDataStore` 或 `LoadDataChanged`。
 
-- 新视觉 SDK 相机的 UI、上次设备选择、图片保存路径与连续保存间隔由 `VisionCameraPanel` 持久化到 `Setting.json`；默认连续保存间隔 `0.5` 秒、开机自动设置参数开启、曝光 `16000`、增益 `16`，面板无效值回退与配置模型必须复用同一组 `SettingModel` 默认常量；仅在 `NewVisionProcessingService.IsEnabled` 时启动枚举与自动连接。`MvsCameraSdkService` 以稳定设备序列号重新解析当前索引，不能持久化即插即变的枚举索引。
+- 新视觉 SDK 相机的 UI、上次设备选择、图片保存路径与连续保存间隔由 `VisionCameraPanel` 持久化到 `Setting.json`；默认连续保存间隔 `0.5` 秒、开机自动设置参数开启、曝光 `30000`、增益 `16`，面板无效值回退与配置模型必须复用同一组 `SettingModel` 默认常量；仅在 `NewVisionProcessingService.IsEnabled` 时启动枚举与自动连接。`MvsCameraSdkService` 以稳定设备序列号重新解析当前索引，不能持久化即插即变的枚举索引。
 - `VisionCameraPanel` 在后台每 500ms 调用 `IVisionCameraService.CheckConnectionAsync()`；华睿用 SDK `IMV_IsOpen()`，大恒只读取服务的连接状态，周期检查不得占用采集 worker 或枚举设备。大恒连接后注册 SDK 掉线回调，回调只提交关闭本次连接的请求，由 worker 核对当前设备对象后停采并释放，关闭设备前注销回调。SDK 明确报告掉线时也更新连接状态。暂时无帧继续等待。对于 SDK 明确不支持回调的设备，掉线通过实际 SDK 操作返回的掉线错误确认。面板在 UI 线程核对连接仍已断开后才清空预览并通知 MainWindow；重连成功后已排队的旧掉线提示失效。
 - 面板顶部始终保留可手动点击的独立“重新连接相机”按钮；它与弹窗按钮都走 `VisionCameraPanel.ReconnectAsync()` / SDK `ReconnectAsync()`，在该品牌 worker 上清理旧句柄、流后重新枚举并连接所选设备，不依赖掉线检测是否已触发；普通 `ConnectAsync()` 的同设备快速返回不得作为手动重连实现。
 - 圆心实时显示使用 `VisionCameraPanel` 自己的独立计时器和 `VisionImageSaveQueue.QueueLatestAsync()` 原子覆盖固定 BMP，不得依赖或改变用户的连续保存状态；固定图写完后才能发送 `hole`，同一时刻只允许一个圆心请求在途。
