@@ -64,7 +64,6 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private string? _connectedDeviceId;
     private VisionCameraDevice? _selectedDevice;
     private CancellationTokenSource? _connectionMonitorCancellation;
-    private int _connectionLossReported;
     private int _hasConnected;
     private readonly ScaleTransform _imageScale = new(1, 1);
     private readonly TranslateTransform _imageTranslation = new();
@@ -369,7 +368,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
                 if (!service.IsConnected)
                 {
-                    if (Volatile.Read(ref _hasConnected) != 0 && Interlocked.Exchange(ref _connectionLossReported, 1) == 0)
+                    if (Volatile.Read(ref _hasConnected) != 0)
                         await Dispatcher.InvokeAsync(() => HandleConnectionLost(service)).Task.ConfigureAwait(false);
                     continue;
                 }
@@ -393,9 +392,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 if (healthy)
                 {
                     Interlocked.Exchange(ref _hasConnected, 1);
-                    Interlocked.Exchange(ref _connectionLossReported, 0);
                 }
-                else if (Volatile.Read(ref _hasConnected) != 0 && Interlocked.Exchange(ref _connectionLossReported, 1) == 0)
+                else if (Volatile.Read(ref _hasConnected) != 0)
                 {
                     await Dispatcher.InvokeAsync(() => HandleConnectionLost(service)).Task.ConfigureAwait(false);
                 }
@@ -408,17 +406,21 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     private void HandleConnectionLost(IVisionCameraService service)
     {
-        if (_isReleasing || !ReferenceEquals(_service, service)) return;
+        if (_isReleasing || _isConnecting || !ReferenceEquals(_service, service) || service.IsConnected ||
+            Interlocked.Exchange(ref _hasConnected, 0) == 0) return;
         _parameterTimer.Stop();
         _saveTimer.Stop();
         StopCenterDebug();
         _continuousSavingRequested = false;
         _continuousSavePending = false;
         _singleSavePending = false;
-        Interlocked.Exchange(ref _hasConnected, 0);
         _connectedDeviceId = null;
         _latestImage = null;
-        lock (_frameDispatchLock) _latestCapturedImage = null;
+        lock (_frameDispatchLock)
+        {
+            _latestCapturedImage = null;
+            _pendingImage = null;
+        }
         CameraImage.Source = null;
         ImageHintText.Text = "检测到相机已掉线，请重新连接相机。";
         ImageHintPanel.Visibility = Visibility.Visible;
@@ -537,7 +539,6 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             _selectedDevice = device;
             CameraModelChanged?.Invoke(GetModelName(device.DisplayName));
             Interlocked.Exchange(ref _hasConnected, 1);
-            Interlocked.Exchange(ref _connectionLossReported, 0);
             _parametersEdited = false;
             SetConnectionStatus("已连接", $"已连接：{device.DisplayName}");
             SavePreferences(device);

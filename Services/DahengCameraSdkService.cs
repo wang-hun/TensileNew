@@ -24,6 +24,7 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
     private readonly ManualResetEventSlim _initializationCompleted = new();
     private IGXFactory? _factory;
     private IGXDevice? _device;
+    private GX_DEVICE_OFFLINE_CALLBACK_HANDLE? _offlineCallback;
     private IGXStream? _stream;
     private IGXFeatureControl? _features;
     private IGXImageFormatConvert? _converter;
@@ -59,29 +60,11 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
     public Task<IReadOnlyList<VisionCameraDevice>> EnumerateDevicesAsync(CancellationToken cancellationToken = default) =>
         RunOnWorkerAsync(EnumerateDevicesCore, cancellationToken);
 
-    public Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
+    public Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
     {
-        if (!_connected || string.IsNullOrWhiteSpace(_connectedDeviceId)) return false;
-
-        bool present;
-        try
-        {
-            present = GetDeviceInfos().Any(info =>
-                string.Equals(info.GetSN(), _connectedDeviceId, StringComparison.Ordinal));
-        }
-        catch (Exception exception)
-        {
-            Logger.Warn(exception, "大恒相机设备状态查询失败；设备序列号：{0}", _connectedDeviceId);
-            present = false;
-        }
-
-        if (!present)
-        {
-            try { CloseDevice(); }
-            catch (Exception exception) { Logger.Warn(exception, "释放掉线的大恒相机连接失败；设备序列号：{0}", _connectedDeviceId); }
-        }
-        return present;
-    }, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(IsConnected);
+    }
 
     public Task ConnectAsync(string deviceId, CancellationToken cancellationToken = default) => RunOnWorkerAsync(() =>
     {
@@ -113,6 +96,14 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
                 _features.GetEnumFeature("TriggerMode").SetValue("Off");
             if (_features.IsImplemented("AcquisitionMode"))
                 _features.GetEnumFeature("AcquisitionMode").SetValue("Continuous");
+            try
+            {
+                _offlineCallback = _device.RegisterDeviceOfflineCallback(_device, OnDeviceOffline);
+            }
+            catch (CGalaxyException exception) when ((int)exception.GetErrorCode() == (int)GX_STATUS_LIST.GX_STATUS_NOT_IMPLEMENTED)
+            {
+                Logger.Warn(exception, "大恒相机不支持掉线回调，将通过 SDK 掉线错误更新连接状态；设备序列号：{0}", deviceId);
+            }
             _connectedDeviceId = deviceId;
             _connected = true;
         }
@@ -238,6 +229,11 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
                 Logger.Error(exception, "大恒相机实时采集失败；设备序列号：{0}", _connectedDeviceId);
                 FailPendingSave(exception);
                 consecutiveImageTimeouts = 0;
+                if (IsDeviceOffline(exception))
+                {
+                    CloseOfflineDevice();
+                    continue;
+                }
                 try { StopCaptureCore(); }
                 catch (Exception stopException)
                 {
@@ -251,8 +247,12 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
     }
 
     private static bool IsImageWaitTimeout(Exception exception) =>
-        exception.Message.Contains("{-1011}", StringComparison.Ordinal) &&
-        exception.Message.Contains("Event wait timeout", StringComparison.OrdinalIgnoreCase);
+        exception is CGalaxyException sdkException && (int)sdkException.GetErrorCode() == (int)GX_STATUS_LIST.GX_STATUS_TIMEOUT ||
+        (exception.Message.Contains("{-1011}", StringComparison.Ordinal) &&
+         exception.Message.Contains("Event wait timeout", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsDeviceOffline(Exception exception) =>
+        exception is CGalaxyException sdkException && (int)sdkException.GetErrorCode() == (int)GX_STATUS_LIST.GX_STATUS_OFFLINE;
 
     private bool CaptureOneFrame()
     {
@@ -318,7 +318,11 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
                 Logger.Info("大恒 SDK 灰度帧原生保存耗时 {0:F1}ms，像素格式 {1}。", saveClock.Elapsed.TotalMilliseconds, format);
             request.Completion.TrySetResult(true);
         }
-        catch (Exception exception) { request.Completion.TrySetException(exception); }
+        catch (Exception exception)
+        {
+            request.Completion.TrySetException(exception);
+            if (IsDeviceOffline(exception)) throw;
+        }
     }
 
     private void FailPendingSave(Exception exception)
@@ -337,8 +341,30 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
         finally { _stream?.StopGrab(); }
     }
 
+    private void OnDeviceOffline(object device)
+    {
+        // The SDK invokes this on its own thread. Closing the device inside the callback is unsupported.
+        try
+        {
+            _commands.TryAdd(() =>
+            {
+                if (ReferenceEquals(_device, device)) CloseOfflineDevice();
+            });
+        }
+        catch (InvalidOperationException) { } // The worker may shut down before the callback can enqueue cleanup.
+    }
+
+    private void CloseOfflineDevice()
+    {
+        string? serialNumber = _connectedDeviceId;
+        Logger.Warn("大恒相机已掉线；设备序列号：{0}", serialNumber);
+        try { CloseDevice(); }
+        catch (Exception exception) { Logger.Warn(exception, "释放掉线的大恒相机连接失败；设备序列号：{0}", serialNumber); }
+    }
+
     private void CloseDevice()
     {
+        _connected = false;
         try { StopCaptureCore(); }
         finally
         {
@@ -346,13 +372,23 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
             finally
             {
                 _stream = null;
-                try { _device?.Close(); }
+                try
+                {
+                    try
+                    {
+                        if (_offlineCallback is not null) _device?.UnregisterDeviceOfflineCallback(_offlineCallback);
+                    }
+                    finally
+                    {
+                        _offlineCallback = null;
+                        _device?.Close();
+                    }
+                }
                 finally
                 {
                     _device = null;
                     _features = null;
                     _converter = null;
-                    _connected = false;
                     _connectedDeviceId = null;
                     if (_conversionBuffer != IntPtr.Zero) Marshal.FreeCoTaskMem(_conversionBuffer);
                     _conversionBuffer = IntPtr.Zero;
@@ -384,7 +420,11 @@ public sealed class DahengCameraSdkService : IVisionCameraService, IVisionCamera
                     if (_initializationError is not null) throw new InvalidOperationException("大恒 SDK 初始化失败。", _initializationError);
                     completion.TrySetResult(operation());
                 }
-                catch (Exception exception) { completion.TrySetException(exception); }
+                catch (Exception exception)
+                {
+                    if (_connected && IsDeviceOffline(exception)) CloseOfflineDevice();
+                    completion.TrySetException(exception);
+                }
             });
         }
         catch (Exception exception) { completion.TrySetException(exception); }
