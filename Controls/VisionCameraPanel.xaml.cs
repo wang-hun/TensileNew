@@ -89,6 +89,11 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
 
     public event Action<string>? ConnectionLost;
     public event Action<string>? CameraModelChanged;
+    public event Action? DefectReviewRequested;
+
+    public void SetDefectReviewAvailable(bool isAvailable) => ReviewDefectResultButton.IsEnabled = isAvailable;
+
+    private void ReviewDefectResult_Click(object sender, RoutedEventArgs e) => DefectReviewRequested?.Invoke();
 
     private void PanelLayout_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -1140,7 +1145,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private void CameraViewport_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (CameraImage.Source is null) return;
-        if (ResetImageViewButton.IsMouseOver) return;
+        if (ResetImageViewButton.IsMouseOver || ReviewDefectResultButton.IsMouseOver) return;
         _isDraggingImage = true;
         _dragStartPointer = e.GetPosition(CameraViewport);
         _dragStartTranslation = new Point(_imageTranslation.X, _imageTranslation.Y);

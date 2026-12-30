@@ -187,6 +187,14 @@
             <TextBlock Text="重置视图" />
           </StackPanel>
         </Button>
+        <Button x:Name="ReviewDefectResultButton" Panel.ZIndex="11" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Margin="8" Padding="8,0" Height="28" Style="{StaticResource CameraToolbarQuietButton}"
+                IsEnabled="False" Click="ReviewDefectResult_Click">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <iconPacks:PackIconSimpleIcons Kind="CircleCi" Width="15" Height="15" Margin="0,0,5,0" />
+            <TextBlock Text="重看试验结果" />
+          </StackPanel>
+        </Button>
       </Grid>
     </Border>
     <Border x:Name="SaveOperations" Grid.Row="2" Padding="8,5" UseLayoutRounding="True"

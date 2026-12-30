@@ -259,6 +259,7 @@ public partial class MainWindow : Window
         _viewModel.SetCameraIdentity(cameraBrand, null);
         VisionCameraPanel.CameraModelChanged += model => _viewModel.SetCameraIdentity(cameraBrand, model);
         VisionCameraPanel.ConnectionLost += VisionCameraPanel_ConnectionLost;
+        VisionCameraPanel.DefectReviewRequested += ReviewVisionDefectResult;
         if (cameraService is not null)
             VisionCameraPanel.Configure(
                 cameraService,
@@ -2995,10 +2996,8 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() => UpdateVisionDefectReviewButton());
             return;
         }
-        ReviewDefectResultButton.IsEnabled = CanReviewVisionDefectResult();
+        VisionCameraPanel.SetDefectReviewAvailable(CanReviewVisionDefectResult());
     }
-
-    private void ReviewDefectResult_Click(object sender, RoutedEventArgs e) => ReviewVisionDefectResult();
 
     private void ReviewVisionDefectResult()
     {
