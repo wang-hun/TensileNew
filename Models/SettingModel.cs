@@ -18,6 +18,7 @@ namespace TensileNeW.Models
         public const double DefaultVisionCameraGain = 16d;
         public const bool DefaultVisionSoftwareEnabled = true;
         public const double DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier = 0.5d;
+        public const double DefaultVisionRingInnerDiameterThicknessScale = 0.6d;
         public const string RuntimeDataSaveAlwaysYes = "始终是";
         public const string RuntimeDataSaveAskEveryTime = "每次询问";
         public const string RuntimeDataSaveAlwaysNo = "始终否";
@@ -125,6 +126,7 @@ namespace TensileNeW.Models
         public bool VisionCenterDeltaDebugEnabled { get; set; }
         public string VisionDetectionApiBaseAddress { get; set; } = "http://127.0.0.1:5080";
         public double VisionRingInnerDiameterCorrectionThicknessMultiplier { get; set; } = DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier;
+        public double VisionRingInnerDiameterThicknessScale { get; set; } = DefaultVisionRingInnerDiameterThicknessScale;
 
         private bool _NewVisionProcessingEnabled;
         public bool NewVisionProcessingEnabled

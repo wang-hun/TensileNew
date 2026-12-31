@@ -15,7 +15,7 @@ public sealed record RingPhysicalReference(double OuterDiameterMillimeters, doub
 public sealed record RingDefectWindowMeasurements(
     double ExistingThicknessMillimeters,
     RingPhysicalReference? Reference2,
-    double DisplayedInnerDiameterMillimeters,
+    double? DisplayedInnerDiameterMillimeters,
     double? OuterDiameterMillimeters,
     double? DisplayedThicknessMillimeters);
 
@@ -131,31 +131,28 @@ public sealed class RingPhysicalCalibration
     }
 
     /// <summary>
-    /// Reuses the original formula-1 dimensions to calculate the existing wall thickness,
-    /// then calculates reference 2 using the same original displacement plus that thickness.
-    /// The displayed inner diameter is the mean of the corrected inner diameter and
-    /// reference-2 inner diameter plus reference-2 thickness. The displayed outer diameter
-    /// adds 1.8 times the original thickness to that mean. The UI thickness is half the
-    /// difference between the displayed outer and inner diameters.
+    /// 按原有计算确定外径，再对原输出厚度应用系数，沿该外径向内推算最终内径。
     /// </summary>
     public RingDefectWindowMeasurements CalculateDefectWindowMeasurements(
         double originalZ10,
         RingPhysicalDimensions originalDimensions,
         double correctedInnerDiameter,
         double pixelInnerRadius,
-        double pixelOuterRadius)
+        double pixelOuterRadius,
+        double innerDiameterThicknessScale)
     {
         ArgumentNullException.ThrowIfNull(originalDimensions);
         if (!double.IsFinite(originalZ10))
             throw new ArgumentOutOfRangeException(nameof(originalZ10), "停机位移不是有效数值。");
         if (!double.IsFinite(correctedInnerDiameter) || correctedInnerDiameter <= 0d)
             throw new ArgumentOutOfRangeException(nameof(correctedInnerDiameter), "修正后的圆环内直径不是有效数值。");
+        if (!double.IsFinite(innerDiameterThicknessScale) || innerDiameterThicknessScale < 0d)
+            throw new ArgumentOutOfRangeException(nameof(innerDiameterThicknessScale), "内推内径系数必须是非负的有限数值。");
 
         double existingThickness = CalculateWallThickness(originalDimensions);
-        RingPhysicalReference? reference2 = null;
-        double displayedInnerDiameter = correctedInnerDiameter;
-        double? outerDiameter = null;
-        double? displayedThickness = null;
+        RingPhysicalReference reference2;
+        double outerDiameter;
+        double preliminaryThickness;
 
         try
         {
@@ -169,22 +166,27 @@ public sealed class RingPhysicalCalibration
                 reference2Dimensions.InnerDiameterMillimeters,
                 reference2Thickness);
 
-            double x = reference2.InnerDiameterMillimeters + reference2.ThicknessMillimeters;
-            displayedInnerDiameter = (correctedInnerDiameter + x) / 2d;
-            outerDiameter = displayedInnerDiameter + 1.8d * existingThickness;
-            displayedThickness = (outerDiameter.Value - displayedInnerDiameter) / 2d;
-            if (!double.IsFinite(displayedInnerDiameter) || displayedInnerDiameter <= 0d ||
-                !double.IsFinite(outerDiameter.Value) || outerDiameter.Value <= 0d ||
-                !double.IsFinite(displayedThickness.Value) || displayedThickness.Value < 0d)
+            double reference2MidDiameter = reference2.InnerDiameterMillimeters + reference2.ThicknessMillimeters;
+            double preliminaryInnerDiameter = (correctedInnerDiameter + reference2MidDiameter) / 2d;
+            outerDiameter = preliminaryInnerDiameter + 1.8d * existingThickness;
+            preliminaryThickness = (outerDiameter - preliminaryInnerDiameter) / 2d;
+            if (!double.IsFinite(preliminaryInnerDiameter) || preliminaryInnerDiameter <= 0d ||
+                !double.IsFinite(outerDiameter) || outerDiameter <= 0d ||
+                !double.IsFinite(preliminaryThickness) || preliminaryThickness < 0d)
                 throw new InvalidDataException("根据参考值2计算得到的显示直径无效。");
         }
         catch (Exception exception)
         {
             Logger.Warn(exception, "公式1参考值2计算失败。");
-            reference2 = null;
-            displayedInnerDiameter = correctedInnerDiameter;
-            outerDiameter = null;
-            displayedThickness = null;
+            return new RingDefectWindowMeasurements(existingThickness, null, correctedInnerDiameter, null, null);
+        }
+
+        double displayedThickness = preliminaryThickness * innerDiameterThicknessScale;
+        double displayedInnerDiameter = outerDiameter - 2d * displayedThickness;
+        if (!double.IsFinite(displayedInnerDiameter) || displayedInnerDiameter <= 0d)
+        {
+            Logger.Warn("内推内径系数 {0} 使圆环内径无效。", innerDiameterThicknessScale);
+            return new RingDefectWindowMeasurements(existingThickness, reference2, null, outerDiameter, null);
         }
 
         return new RingDefectWindowMeasurements(existingThickness, reference2, displayedInnerDiameter, outerDiameter, displayedThickness);

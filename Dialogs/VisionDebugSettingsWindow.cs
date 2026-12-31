@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Windows;
@@ -22,6 +23,8 @@ public sealed class VisionDebugSettingsWindow : Window
     private readonly TextBox _fileName = new();
     private readonly TextBox _interval = new();
     private readonly TextBox _timeout = new();
+    private readonly TextBox _outerDiameterCorrection = new();
+    private readonly TextBox _innerDiameterThicknessScale = new();
     private readonly TextBlock _error = new() { Foreground = System.Windows.Media.Brushes.OrangeRed, TextWrapping = TextWrapping.Wrap };
     private readonly SettingModel _setting;
 
@@ -36,7 +39,8 @@ public sealed class VisionDebugSettingsWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "AppSidebarBackgroundBrush");
         StackPanel panel = new() { Margin = new Thickness(20) };
-        Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = panel };
+        DockPanel layout = new();
+        Content = layout;
         _enabled.IsChecked = setting.VisionSoftwareEnabled;
         _automatic.IsChecked = setting.TwoStageAutomaticSwitch;
         _timing.IsChecked = setting.VisionTimingEnabled;
@@ -49,6 +53,12 @@ public sealed class VisionDebugSettingsWindow : Window
         _showCenter.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         _showOuterCenter.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         _showCenterDelta.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
+        AddField(panel, $"外推外径 K（默认 {SettingModel.DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier}）",
+            _outerDiameterCorrection, setting.VisionRingInnerDiameterCorrectionThicknessMultiplier.ToString());
+        AddHint(panel, "K 越大，外径和内径越小。K 越小，外径和内径越大。厚度不受 K 影响。");
+        AddField(panel, $"内推内径系数（默认 {SettingModel.DefaultVisionRingInnerDiameterThicknessScale}）",
+            _innerDiameterThicknessScale, setting.VisionRingInnerDiameterThicknessScale.ToString());
+        AddHint(panel, "厚度 = 原输出厚度 × 系数，内径 = 外径 − 2 × 厚度。系数越大，内径越小、厚度越大，外径不变。系数为 1 时沿用原厚度。");
         panel.Children.Add(_enabled);
         if (LegacyTwoStageSpeedSettingsVisible)
         {
@@ -65,11 +75,15 @@ public sealed class VisionDebugSettingsWindow : Window
         AddField(panel, "识别图片文件名（BMP）", _fileName, setting.VisionSoftwareImageFileName);
         AddField(panel, "拍照间隔（毫秒）", _interval, setting.VisionSoftwareCaptureIntervalMs.ToString());
         AddField(panel, "识别回复超时（毫秒）", _timeout, setting.VisionSoftwareReplyTimeoutMs.ToString());
-        panel.Children.Add(_error);
+        StackPanel footer = new() { Margin = new Thickness(20, 0, 20, 12) };
+        footer.Children.Add(_error);
         Button save = new() { Content = "保存", Width = 100, Height = 32, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
         if (TryFindResource("ButtonPrimary") is Style buttonStyle) save.Style = buttonStyle;
         save.Click += Save_Click;
-        panel.Children.Add(save);
+        footer.Children.Add(save);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        layout.Children.Add(footer);
+        layout.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = panel });
     }
 
     private static void AddField(Panel panel, string label, TextBox box, string value)
@@ -86,8 +100,28 @@ public sealed class VisionDebugSettingsWindow : Window
         panel.Children.Add(row);
     }
 
+    private static void AddHint(Panel panel, string message)
+    {
+        TextBlock hint = new() { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+        hint.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
+        panel.Children.Add(hint);
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
+        if (!double.TryParse(_outerDiameterCorrection.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out double outerDiameterCorrection) ||
+            !double.IsFinite(outerDiameterCorrection) || outerDiameterCorrection is < 0d or > 2d)
+        {
+            _error.Text = "外推外径 K 请输入 0 到 2 之间的数值。";
+            return;
+        }
+        if (!double.TryParse(_innerDiameterThicknessScale.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out double innerDiameterThicknessScale) ||
+            !double.IsFinite(innerDiameterThicknessScale) || innerDiameterThicknessScale < 0d)
+        {
+            _error.Text = "内推内径系数请输入大于或等于 0 的有限数值。";
+            return;
+        }
+
         string fileName = _fileName.Text.Trim();
         string apiAddress = _apiAddress.Text.Trim().TrimEnd('/');
         if (!IPAddress.TryParse(_host.Text.Trim(), out _) || !int.TryParse(_port.Text, out int port) || port < 1 || port > 65535 ||
@@ -117,6 +151,8 @@ public sealed class VisionDebugSettingsWindow : Window
         _setting.VisionSoftwareImageFileName = fileName;
         _setting.VisionSoftwareCaptureIntervalMs = interval;
         _setting.VisionSoftwareReplyTimeoutMs = timeout;
+        _setting.VisionRingInnerDiameterCorrectionThicknessMultiplier = outerDiameterCorrection;
+        _setting.VisionRingInnerDiameterThicknessScale = innerDiameterThicknessScale;
         DialogResult = true;
     }
 }

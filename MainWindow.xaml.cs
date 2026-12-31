@@ -3065,7 +3065,8 @@ public partial class MainWindow : Window
                     dimensions,
                     correctedRingInnerDiameter,
                     radii.InnerRadius,
-                    radii.OuterRadius);
+                    radii.OuterRadius,
+                    _viewModel.Setting.VisionRingInnerDiameterThicknessScale);
                 _visionDefectMeasurements = measurements;
                 window.SetRingMeasurements(
                     measurements.DisplayedInnerDiameterMillimeters,

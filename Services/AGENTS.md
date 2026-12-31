@@ -41,9 +41,9 @@
 
   **公式2解法1（求物理直径）**使用 `rHole`、标定 `Dt/F/s` 和待求圆像素直径 `px`，由第一式得到 `Dx`。**公式2解法2（求圆面距桌面高度）**使用圆台底面像素直径 `p2` 和待求圆像素直径 `px`，由第二式得到 `zx`；同组第三式可由已知量反求光心至桌面高度 `H`。代码入口 `CalculateReference2()` 只实现解法1，分别求物理外径、内径并返回 `RingReference2Diameters`；不使用停机位移，也不求高度。公式2的 `zx`、`H` 两式需要底面像素直径 `p2`，当前类没有实现，不能将其描述为已计算结果。
 
-- **壁厚修正（独立于理论公式1/2）。** 当前缺陷窗先按公式1得到物理外径 `Do` 和内径 `Di`，圆环单侧壁厚定义为 `t=(Do-Di)/2`。配置因子 `k=VisionRingInnerDiameterCorrectionThicknessMultiplier` 是壁厚倍数，显示公式为 `Ddisplay=Do-t*k`；默认 `0.5` 表示扣除半个壁厚，范围 `0–2`。该修正不参与公式1/2的推导；运算由 `RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter()` 承担，UI 只传入理论尺寸与配置值。
+- **外推外径 K。** 按公式1得到原始物理外径 `Do` 和内径 `Di`，基础单侧壁厚 `t=(Do-Di)/2`。`CalculateCorrectedRingInnerDiameter()` 使用 `K=VisionRingInnerDiameterCorrectionThicknessMultiplier` 得出中间值 `Dcorr=Do-t*K`。`K` 默认 `0.5`，范围 0–2。`K` 越大，最终外径和内径越小，厚度保持不变。
 
-- **缺陷窗尺寸组合计算。** 原始公式1尺寸及内径修正保持原样。`RingPhysicalCalibration.CalculateDefectWindowMeasurements()` 复用原始尺寸得到基础厚度 `t`，再以原始停机位移加 `t` 按公式1计算参考值2。显示内径为 `(修正后原内径 + 参考值2内径 + 参考值2厚度) / 2`；显示外径为该显示内径加 `1.8*t`；最终显示的“厚度”为 `(显示外径 - 显示内径) / 2`。弹窗只显示这三个最终结果：圆环内直径、圆环外直径、厚度；参考值2和基础厚度仅为中间计算量，不显示。主窗口只传入已取得的位移、原始尺寸、修正后原内径及像素半径，不重新读取 PLC 位移；`CalculateReference2()` 公式2结果不用于此显示。
+- **内推内径和最终输出。** `RingPhysicalCalibration.CalculateDefectWindowMeasurements()` 以原停机位移加 `t` 按公式1计算参考值2。原输出内径 `Di0=(Dcorr+参考值2内径+参考值2厚度)/2`，外径 `Do0=Di0+1.8*t`，原输出厚度 `T0=(Do0-Di0)/2`。最终外径沿用 `Do0`，最终厚度 `T=T0*S`，最终内径 `Di=Do0-2*T`，其中 `S=VisionRingInnerDiameterThicknessScale` 默认 `0.6`。`S` 越大，内径越小、厚度越大，外径保持不变。参考值2无法计算时沿用 `Dcorr` 内径回退；若第二步内推得到无效内径，仍显示有效外径，内径和厚度显示为不可用。主窗口只传入尺寸、停机位移、像素半径和系数，结果窗与试验报告使用同一组最终尺寸。
 
 ## 网络探测主流程（跨层）
 

@@ -217,6 +217,11 @@ namespace TensileNeW.Models
             {
                 SettingModel.VisionRingInnerDiameterCorrectionThicknessMultiplier = SettingModel.DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier;
             }
+            if (!double.IsFinite(SettingModel.VisionRingInnerDiameterThicknessScale) ||
+                SettingModel.VisionRingInnerDiameterThicknessScale < 0d)
+            {
+                SettingModel.VisionRingInnerDiameterThicknessScale = SettingModel.DefaultVisionRingInnerDiameterThicknessScale;
+            }
             if (SettingModel.VisionDevicePort is < 1 or > 65535)
             {
                 SettingModel.VisionDevicePort = 5000;
