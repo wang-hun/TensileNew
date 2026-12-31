@@ -35,18 +35,9 @@ internal static class Program
     {
         string mainProjectPath = Path.Combine(repositoryRoot, "TensileNeW.csproj");
         string builderProjectPath = Path.Combine(repositoryRoot, "builder", "Builder", "Builder.csproj");
-        string builderDllPath = Path.Combine(
-            repositoryRoot,
-            "builder",
-            "Builder",
-            "bin",
-            "Debug",
-            "net8.0-windows10.0.19041.0",
-            "Builder.dll");
         string installerProjectPath = Path.Combine(repositoryRoot, "installer", "Installer", "Installer.csproj");
         EnsureFileExists(mainProjectPath);
         EnsureFileExists(builderProjectPath);
-        EnsureFileExists(builderDllPath);
         EnsureFileExists(installerProjectPath);
 
         string workingRoot = Path.Combine(Path.GetTempPath(), "EcsInstallerBuilder", Guid.NewGuid().ToString("N"));
@@ -61,11 +52,19 @@ internal static class Program
             Console.WriteLine("正在生成安装器内容物...");
             RunProcess(
                 "dotnet",
-                $"exec {Quote(builderDllPath)} pack " +
+                $"run --project {Quote(builderProjectPath)} --no-launch-profile -- pack " +
                 $"{Quote(mainProjectPath)} Release {Quote(payloadRoot)} {GetBuilderPackageArguments(packageMode)} {(newVisionProcessingIncluded ? "Y" : "N")} {cameraChoice}");
 
             EnsurePayloadFileExists(payloadRoot, DacuExecutableName);
             if (newVisionProcessingIncluded) EnsurePayloadFileExists(payloadRoot, "RingInspect.Wpf.exe");
+            string alignmentExecutable = EnsurePayloadFileExists(payloadRoot, "CameraAlignment.exe");
+            string alignmentShortcut = EnsurePayloadFileExists(payloadRoot, "相机对正.lnk");
+            string expectedAlignmentExecutable = Path.Combine(
+                Path.GetDirectoryName(alignmentShortcut)!, "CameraAlignment", "CameraAlignment.exe");
+            if (!string.Equals(alignmentExecutable, expectedAlignmentExecutable, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("相机对正程序与快捷方式的目录结构无效。");
+            }
             ZipFile.CreateFromDirectory(payloadRoot, payloadZip, CompressionLevel.Optimal, includeBaseDirectory: false);
 
             RunProcess("dotnet", $"restore {Quote(installerProjectPath)} -r win-x64");
@@ -289,7 +288,7 @@ internal static class Program
         }
     }
 
-    private static void EnsurePayloadFileExists(string payloadRoot, string fileName)
+    private static string EnsurePayloadFileExists(string payloadRoot, string fileName)
     {
         string[] matches = Directory
             .EnumerateFiles(payloadRoot, fileName, SearchOption.AllDirectories)
@@ -307,6 +306,7 @@ internal static class Program
                 $"The installer payload contains multiple copies of the required file: {fileName}");
         }
 
+        return matches[0];
     }
 
     private static void DeleteDirectoryIfExists(string path)

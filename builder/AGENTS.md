@@ -8,6 +8,7 @@
 | 产物目录 | builder 发布目录生成逻辑 | 读取主项目 `InformationalVersion` 生成目录名；只给试用版目录名追加 `-试用版` |
 | 单文件断言 | 发布清理 / 校验流程 | 根目录 DLL 必须为 0；EXE、`NLog.config`、`start-ECS.cmd`、`Assets/`、`manuals/` 必须保留 |
 | 外置识别程序 | `Builder/Program.cs` | 新视觉包选择为 Y 时将指定 publish 目录全部复制到 `RingInspect/`，并在 ECS 根目录旁生成 `RingInspect.lnk`；选择 N 时不附带 |
+| 独立相机对正 | `Builder/Program.cs` 的 `PublishCameraAlignment` | 所有版本独立发布 `CameraAlignment.csproj` 到产物 `CameraAlignment/`，在 ECS 根目录生成 `相机对正.lnk`。原生依赖放在子目录内，与 ECS 的相机品牌选择独立 |
 | 启动脚本 | `start-ECS.cmd` 生成逻辑 | 切换程序目录、运行 EXE、保存启动日志，非零退出时展示日志并暂停 |
 
 不要在仓库根目录执行 builder 输出验证：builder 会清理历史发布目录。使用仓库外临时输出根。完整绿色版验收标准见仓库根 `AGENTS.md`。

@@ -1,0 +1,85 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>DICE.CameraAlignment</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <GalaxySdkDirectory Condition="'$(GalaxySdkDirectory)' == ''">$(ProgramW6432)\Daheng Imaging\GalaxySDK</GalaxySdkDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="MahApps.Metro.IconPacks.Octicons" Version="6.2.1" />
+    <Reference Include="GxIAPINET">
+      <HintPath>CameraSdk\GxIAPINET.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemDefinitionGroup>
+    <Content>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <Content Include="Native\OpenCV\runtime\opencv_world4130.dll;
+                                  $(GalaxySdkDirectory)\APIDll\Win64\GxIAPI.dll;
+                                  $(GalaxySdkDirectory)\APIDll\Win64\DxImageProc.dll;
+                                  $(GalaxySdkDirectory)\APIDll\Win64\msvcp100.dll;
+                                  $(GalaxySdkDirectory)\APIDll\Win64\msvcr100.dll;
+                                  $(GalaxySdkDirectory)\GenICam\bin\Win64_x64\GCBase_MD_VC120_v3_0.dll;
+                                  $(GalaxySdkDirectory)\GenICam\bin\Win64_x64\GenApi_MD_VC120_v3_0.dll;
+                                  $(GalaxySdkDirectory)\GenICam\bin\Win64_x64\Log_MD_VC120_v3_0.dll;
+                                  $(GalaxySdkDirectory)\GenICam\bin\Win64_x64\MathParser_MD_VC120_v3_0.dll;
+                                  $(GalaxySdkDirectory)\GenICam\bin\Win64_x64\NodeMapData_MD_VC120_v3_0.dll;
+                                  $(GalaxySdkDirectory)\GenICam\bin\Win64_x64\XmlParser_MD_VC120_v3_0.dll;
+                                  $(GalaxySdkDirectory)\GenICam\bin\Win64_x64\msvcp120.dll;
+                                  $(GalaxySdkDirectory)\GenICam\bin\Win64_x64\msvcr120.dll">
+      <Link>%(Filename)%(Extension)</Link>
+    </Content>
+    <Content Include="$(GalaxySdkDirectory)\GenTL\Win64\GxGVTL.cti;
+                                  $(GalaxySdkDirectory)\GenTL\Win64\GxGevGrabberTL.cti;
+                                  $(GalaxySdkDirectory)\GenTL\Win64\GxUSBTL.cti;
+                                  $(GalaxySdkDirectory)\GenTL\Win64\GxU3VTL.cti;
+                                  $(GalaxySdkDirectory)\GenTL\Win64\GxCXPTL.cti">
+      <Link>GenTL\%(Filename)%(Extension)</Link>
+    </Content>
+    <Content Include="$(GalaxySdkDirectory)\License\galaxy_3rd_party_licenses.txt" Link="licenses\Galaxy.txt" />
+    <Content Include="Native\OpenCV\LICENSE" Link="licenses\OpenCV.txt" />
+    <Content Include="Native\ShapeMatching\LICENSE" Link="licenses\ShapeMatching.txt" />
+    <Content Include="Native\ShapeMatching\MIPP\LICENSE" Link="licenses\MIPP.txt" />
+    <AlignmentBuiltFile Include="Release\DiceShapeMatching.dll;
+                                 runtime\concrt140.dll;
+                                 runtime\msvcp140.dll;
+                                 runtime\vcruntime140.dll;
+                                 runtime\vcruntime140_1.dll;
+                                 runtime\vcomp140.dll">
+      <Link>%(Filename)%(Extension)</Link>
+    </AlignmentBuiltFile>
+  </ItemGroup>
+
+  <Target Name="BuildAlignmentNative" BeforeTargets="AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(MSBuildProjectName)' == 'CameraAlignment'">
+    <PropertyGroup>
+      <AlignmentNativeBuild>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'shape-native'))</AlignmentNativeBuild>
+    </PropertyGroup>
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Native\build.ps1&quot; -BuildDirectory &quot;$(AlignmentNativeBuild)&quot;" />
+    <ItemGroup>
+      <Content Include="@(AlignmentBuiltFile->'$(AlignmentNativeBuild)\%(Identity)')" />
+    </ItemGroup>
+  </Target>
+</Project>

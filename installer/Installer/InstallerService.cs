@@ -76,6 +76,12 @@ internal static class InstallerService
                 reportProgress("正在创建识别程序快捷方式");
                 CreateShortcut(ringInspectPath, Path.Combine(installPath, "RingInspect.lnk"));
             }
+            string cameraAlignmentPath = Path.Combine(installPath, "CameraAlignment", "CameraAlignment.exe");
+            if (File.Exists(cameraAlignmentPath))
+            {
+                reportProgress("正在创建相机对正快捷方式");
+                CreateShortcut(cameraAlignmentPath, Path.Combine(installPath, "相机对正.lnk"));
+            }
             if (options.CreateDesktopShortcut)
             {
                 reportProgress("正在创建桌面快捷方式");

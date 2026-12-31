@@ -16,6 +16,7 @@ internal static class Program
     private const string DacuExecutablePath = @"E:\CurveAnalysis\bin\Release\publish\DACU.exe";
     private const string RingInspectPublishDirectory = @"E:\ring-inspect-wpf\RingInspect.Wpf\bin\Release\net8.0-windows\publish\win-x64";
     private const string DefaultRuntimeIdentifier = "win-x64";
+    private const string CameraAlignmentName = "CameraAlignment";
 
     [STAThread]
     private static int Main(string[] args)
@@ -144,7 +145,13 @@ internal static class Program
         CopyManualsDirectory(packageDirectory);
         CopyDacuExecutable(packageDirectory);
         CopyRingInspectFiles(packageDirectory, newVisionProcessingIncluded);
-        CreateRingInspectShortcut(packageDirectory, newVisionProcessingIncluded);
+        if (newVisionProcessingIncluded)
+        {
+            CreateShortcut(
+                Path.Combine(packageDirectory, "RingInspect", "RingInspect.Wpf.exe"),
+                Path.Combine(packageDirectory, "RingInspect.lnk"));
+        }
+        PublishCameraAlignment(Path.GetDirectoryName(projectPath)!, packageDirectory);
         DeleteUnneededPublishArtifacts(packageDirectory);
         WriteStartupScript(packageDirectory, assemblyName);
         EnsureStartupScriptExists(packageDirectory, assemblyName);
@@ -400,11 +407,24 @@ internal static class Program
         CopyDirectory(RingInspectPublishDirectory, targetDirectory);
     }
 
-    private static void CreateRingInspectShortcut(string packageDirectory, bool included)
+    private static void PublishCameraAlignment(string projectDirectory, string packageDirectory)
     {
-        if (!included) return;
-        string targetPath = Path.Combine(packageDirectory, "RingInspect", "RingInspect.Wpf.exe");
-        string shortcutPath = Path.Combine(packageDirectory, "RingInspect.lnk");
+        string projectPath = Path.Combine(projectDirectory, CameraAlignmentName, CameraAlignmentName + ".csproj");
+        string outputDirectory = Path.Combine(packageDirectory, CameraAlignmentName);
+        RunProcess("dotnet",
+            $"publish --nologo {Quote(projectPath)} -c Release -o {Quote(outputDirectory)}");
+
+        string executablePath = Path.Combine(outputDirectory, CameraAlignmentName + ".exe");
+        if (!File.Exists(executablePath))
+        {
+            throw new FileNotFoundException("Camera alignment publish did not produce the expected executable.", executablePath);
+        }
+
+        CreateShortcut(executablePath, Path.Combine(packageDirectory, "相机对正.lnk"));
+    }
+
+    private static void CreateShortcut(string targetPath, string shortcutPath)
+    {
         Type? shellType = Type.GetTypeFromProgID("WScript.Shell");
         if (shellType is null) throw new InvalidOperationException("Windows Script Host is unavailable for shortcut creation.");
         object? shell = null;
@@ -413,7 +433,7 @@ internal static class Program
         {
             dynamic? dynamicShell = shell = Activator.CreateInstance(shellType);
             shortcut = dynamicShell?.CreateShortcut(shortcutPath);
-            if (shortcut is null) throw new InvalidOperationException("Unable to create the RingInspect shortcut.");
+            if (shortcut is null) throw new InvalidOperationException("Unable to create shortcut: " + shortcutPath);
             dynamic dynamicShortcut = shortcut;
             dynamicShortcut.TargetPath = targetPath;
             dynamicShortcut.WorkingDirectory = Path.GetDirectoryName(targetPath);

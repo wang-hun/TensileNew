@@ -54,6 +54,7 @@
 | PIN 隐藏入口 | `MainWindow.xaml.cs` → `LogoImage_MouseLeftButtonDown()` | `SettingsPinDialog` / `SettingsPinWindow`、离线导入服务 | `Dialogs/AGENTS.md`、`Services/AGENTS.md` |
 | 产品发布 / 绿色包 | `builder/Builder` | 主项目 publish、启动脚本、内容断言 | `builder/AGENTS.md` |
 | 安装器 | `installer/InstallerBuilder` → `installer/Installer` | 临时 payload、独立部署 EXE | `installer/AGENTS.md` |
+| 独立相机对正 | `CameraAlignment/CameraAlignment.csproj` → `CameraAlignmentView` | 大恒采集、模板识别与保存，独立发布并随包分发 | `CameraAlignment/AGENTS.md`、`builder/AGENTS.md`、`installer/AGENTS.md` |
 | 独立示例 | `demo/Demo.csproj` | demo 自有页面、服务和资源 | `demo/AGENTS.md`；不属于产品 |
 
 ## 主窗口拆分图

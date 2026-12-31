@@ -1,0 +1,8 @@
+<Window x:Class="DICE.CameraAlignment.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DICE.CameraAlignment"
+        Title="相机对正" Width="1480" Height="920" MinWidth="1080" MinHeight="680"
+        Closing="Window_Closing">
+    <local:CameraAlignmentView x:Name="AlignmentView" />
+</Window>

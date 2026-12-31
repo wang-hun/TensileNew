@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InstallerBuilder", "install
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SamplingCapture", "SamplingCapture\SamplingCapture.csproj", "{A17BD3E2-CF9D-408F-8ED4-A97775D440EA}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "相机对正", "CameraAlignment\CameraAlignment.csproj", "{C8A19EBF-5E94-43BD-8584-2E3E2AA6D28B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -39,6 +41,10 @@ Global
 		{A17BD3E2-CF9D-408F-8ED4-A97775D440EA}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A17BD3E2-CF9D-408F-8ED4-A97775D440EA}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A17BD3E2-CF9D-408F-8ED4-A97775D440EA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C8A19EBF-5E94-43BD-8584-2E3E2AA6D28B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C8A19EBF-5E94-43BD-8584-2E3E2AA6D28B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C8A19EBF-5E94-43BD-8584-2E3E2AA6D28B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C8A19EBF-5E94-43BD-8584-2E3E2AA6D28B}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
