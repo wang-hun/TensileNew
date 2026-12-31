@@ -1597,7 +1597,7 @@
                 <TextBlock Grid.Row="6" Grid.Column="3" Text="拉伸力上限" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0" />
                 <TextBox Grid.Row="6" Grid.Column="4" Text="{Binding DisplayedRecipe.TensileForceLimit, UpdateSourceTrigger=Explicit}" IsReadOnly="{Binding IsSelectedRecipeReadOnly}" FontSize="16" Height="30" VerticalContentAlignment="Center" Margin="0,1" Background="{DynamicResource AppSurfaceBackgroundBrush}" TextChanged="DecimalBox_TextChanged" LostFocus="DecimalBox_LostFocus" />
                 <TextBlock Grid.Row="6" Grid.Column="5" Text="KN" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="8,0,0,0" />
-                <StackPanel Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="6" Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,4">
+                <StackPanel Grid.Row="7" Grid.ColumnSpan="6" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,4">
                   <TextBlock Text="默认配置 不允许修改及删除。" FontSize="14" Foreground="#0F5FA8" Margin="0,0,0,6" HorizontalAlignment="Center" TextAlignment="Center">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">
@@ -1610,18 +1610,35 @@
                       </Style>
                     </TextBlock.Style>
                   </TextBlock>
-                  <Button Style="{StaticResource ButtonPrimary}" FontSize="16" Height="48" Width="220" Click="WriteRecipe_Click" IsEnabled="{Binding IsSelectedRecipeEditable}">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                      <iconPacks:PackIconBootstrapIcons Kind="Calendar2PlusFill" Width="20" Height="20" Margin="0,0,8,0" />
-                      <TextBlock Text="写入配置参数" VerticalAlignment="Center" />
-                    </StackPanel>
-                  </Button>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <StackPanel.Resources>
+                      <Style TargetType="Button" BasedOn="{StaticResource ButtonPrimary}">
+                        <Setter Property="Width" Value="220" />
+                        <Setter Property="Height" Value="48" />
+                        <Setter Property="FontSize" Value="16" />
+                        <Setter Property="VerticalAlignment" Value="Center" />
+                      </Style>
+                    </StackPanel.Resources>
+                    <Button Click="OpenMeasurementCalibration_Click" AutomationProperties.Name="测量校准">
+                      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <iconPacks:PackIconBootstrapIcons Kind="Rulers" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="测量校准" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button Margin="20,0,0,0" Click="WriteRecipe_Click" IsEnabled="{Binding IsSelectedRecipeEditable}" AutomationProperties.Name="写入配置参数">
+                      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <iconPacks:PackIconBootstrapIcons Kind="Calendar2PlusFill" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="写入配置参数" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button x:Name="TwoStageSpeedButton" Margin="20,0,0,0" Visibility="Collapsed" Click="TwoStageSpeed_Click" IsEnabled="{Binding IsSelectedRecipeEditable}" AutomationProperties.Name="二段速配置">
+                      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <iconPacks:PackIconBootstrapIcons Kind="Sliders" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="二段速配置" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
                 </StackPanel>
-                <Canvas Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="6" Width="1000" Height="100">
-                  <Button x:Name="TwoStageSpeedButton" Canvas.Left="630" Canvas.Top="38" Style="{StaticResource ButtonPrimary}" FontSize="16" Height="48" Width="220" IsHitTestVisible="True" Visibility="Collapsed" Click="TwoStageSpeed_Click" IsEnabled="{Binding IsSelectedRecipeEditable}">
-                    <TextBlock Text="二段速配置" VerticalAlignment="Center" />
-                  </Button>
-                </Canvas>
               </Grid>
               </Viewbox>
             </Grid>

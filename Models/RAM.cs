@@ -20,6 +20,8 @@ namespace TensileNeW.Models
         public const string SettingFileName = "Setting.json";
         public const string DefaultRecipeFileName = "DefaultRecipe.json";
         public const int TrialDataSaveLimit = TrialPackageConfiguration.TrialDataSaveLimit;
+        private const string LegacyOuterDiameterCoefficientName = "VisionRingInnerDiameterCorrectionThicknessMultiplier";
+        private const string LegacyInnerDiameterCoefficientName = "VisionRingInnerDiameterThicknessScale";
         public static bool IsTrial { get; set; }
         public static int TrialStartupCount { get; private set; }
         public static int TrialDataSaveCount { get; private set; }
@@ -90,7 +92,7 @@ namespace TensileNeW.Models
                 {
                     File.WriteAllText(SettingFileName, upgradedSettingJson);
                 }
-                SettingModel = JsonConvert.DeserializeObject<SettingModel>(upgradedSettingJson) ?? CreateDefaultSetting();
+                SettingModel = ReadSettingModel(upgradedSettingJson) ?? CreateDefaultSetting();
 
             }
             else
@@ -108,6 +110,32 @@ namespace TensileNeW.Models
              
             logger.Info("加载配方参数");
 
+        }
+
+        private static SettingModel? ReadSettingModel(string json)
+        {
+            JToken document = JToken.Parse(json);
+            if (document is JObject settings)
+            {
+                ReadRenamedSetting(settings, nameof(SettingModel.VisionRingOuterDiameterCorrectionCoefficientK), LegacyOuterDiameterCoefficientName);
+                ReadRenamedSetting(settings, nameof(SettingModel.VisionRingInnerDiameterCorrectionCoefficientS), LegacyInnerDiameterCoefficientName);
+            }
+
+            return document.ToObject<SettingModel>();
+        }
+
+        private static void ReadRenamedSetting(JObject settings, string name, string legacyName)
+        {
+            JProperty? current = settings.Property(name, StringComparison.OrdinalIgnoreCase);
+            if (current != null && current.Value.Type != JTokenType.Null)
+                return;
+
+            current?.Remove();
+            if (settings.TryGetValue(legacyName, StringComparison.OrdinalIgnoreCase, out JToken? legacyValue) &&
+                legacyValue.Type != JTokenType.Null)
+            {
+                settings[name] = legacyValue.DeepClone();
+            }
         }
 
         private static string UpgradeMissingRecipeTensileForceLimits(string json, bool isBuiltInRecipeFile)
@@ -212,15 +240,15 @@ namespace TensileNeW.Models
             SettingModel.AnnotationName ??= string.Empty;
             SettingModel.AnnotationContent ??= string.Empty;
             SettingModel.VisionDeviceIp ??= "127.0.0.1";
-            if (!double.IsFinite(SettingModel.VisionRingInnerDiameterCorrectionThicknessMultiplier) ||
-                SettingModel.VisionRingInnerDiameterCorrectionThicknessMultiplier is < 0d or > 2d)
+            if (!double.IsFinite(SettingModel.VisionRingOuterDiameterCorrectionCoefficientK) ||
+                SettingModel.VisionRingOuterDiameterCorrectionCoefficientK is < 0d or > 2d)
             {
-                SettingModel.VisionRingInnerDiameterCorrectionThicknessMultiplier = SettingModel.DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier;
+                SettingModel.VisionRingOuterDiameterCorrectionCoefficientK = SettingModel.DefaultVisionRingOuterDiameterCorrectionCoefficientK;
             }
-            if (!double.IsFinite(SettingModel.VisionRingInnerDiameterThicknessScale) ||
-                SettingModel.VisionRingInnerDiameterThicknessScale < 0d)
+            if (!double.IsFinite(SettingModel.VisionRingInnerDiameterCorrectionCoefficientS) ||
+                SettingModel.VisionRingInnerDiameterCorrectionCoefficientS < 0d)
             {
-                SettingModel.VisionRingInnerDiameterThicknessScale = SettingModel.DefaultVisionRingInnerDiameterThicknessScale;
+                SettingModel.VisionRingInnerDiameterCorrectionCoefficientS = SettingModel.DefaultVisionRingInnerDiameterCorrectionCoefficientS;
             }
             if (SettingModel.VisionDevicePort is < 1 or > 65535)
             {
@@ -273,6 +301,41 @@ namespace TensileNeW.Models
 
             NormalizeUserRecipes();
             File.WriteAllText(SettingFileName, JsonConvert.SerializeObject(SettingModel, Formatting.Indented));
+        }
+
+        public static void SaveMeasurementCalibration(RingMeasurementCorrectionCoefficients coefficients)
+        {
+            string path = Path.GetFullPath(SettingFileName);
+            JObject settings = File.Exists(path)
+                ? JObject.Parse(File.ReadAllText(path))
+                : JObject.FromObject(SettingModel);
+
+            SetMeasurementCoefficient(settings, nameof(SettingModel.VisionRingOuterDiameterCorrectionCoefficientK),
+                LegacyOuterDiameterCoefficientName, coefficients.OuterDiameterCorrectionCoefficientK);
+            SetMeasurementCoefficient(settings, nameof(SettingModel.VisionRingInnerDiameterCorrectionCoefficientS),
+                LegacyInnerDiameterCoefficientName, coefficients.InnerDiameterCorrectionCoefficientS);
+
+            string temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(temporaryPath, settings.ToString(Formatting.Indented));
+                File.Move(temporaryPath, path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath))
+                    File.Delete(temporaryPath);
+            }
+
+            SettingModel.VisionRingOuterDiameterCorrectionCoefficientK = coefficients.OuterDiameterCorrectionCoefficientK;
+            SettingModel.VisionRingInnerDiameterCorrectionCoefficientS = coefficients.InnerDiameterCorrectionCoefficientS;
+        }
+
+        private static void SetMeasurementCoefficient(JObject settings, string name, string legacyName, double value)
+        {
+            settings.Property(legacyName, StringComparison.OrdinalIgnoreCase)?.Remove();
+            settings.Property(name, StringComparison.OrdinalIgnoreCase)?.Remove();
+            settings[name] = value;
         }
 
         private static void NormalizeUserRecipes()

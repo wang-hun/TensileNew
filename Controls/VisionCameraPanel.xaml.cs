@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using MahApps.Metro.IconPacks;
 using NLog;
 using TensileNeW.Models;
 using TensileNeW.Services;
@@ -221,7 +222,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         if (!_continuousSavingRequested)
         {
             IntervalTextBox.Text = (intervalMilliseconds / 1000d).ToString("0.###", CultureInfo.InvariantCulture);
-            StartInterval_Click(this, new RoutedEventArgs());
+            StartContinuousSaving();
         }
         UpdateControlAvailability();
     }
@@ -229,7 +230,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     public void StopDetectionSaving()
     {
         DetectionImagePath = null;
-        StopInterval_Click(this, new RoutedEventArgs());
+        StopContinuousSaving();
     }
 
     public async Task StartCenterDebugAsync(string imagePath, int intervalMilliseconds,
@@ -305,7 +306,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         }
         catch (Exception exception)
         {
-            SetStatus($"自动开始实时采集失败：{exception.Message}");
+            SetStatus($"自动开始实时预览失败：{exception.Message}");
         }
     }
 
@@ -471,7 +472,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 SetConnectionStatus(alreadyConnected ? "已连接" : "已找到",
                     alreadyConnected ? $"已连接：{preferredDevice.DisplayName}" : "已找到上次使用的相机");
                 ImageHintText.Text = alreadyConnected
-                    ? "相机已连接，可开始实时采集。"
+                    ? "相机已连接，可开始实时预览。"
                     : "找到上次使用的相机，点击“连接相机”即可开始使用。";
             }
         }
@@ -565,7 +566,7 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             catch (Exception captureException)
             {
                 captureStartFailureMessage = captureException.Message;
-                SetStatus($"自动开始实时采集失败：{captureException.Message}");
+                SetStatus($"自动开始实时预览失败：{captureException.Message}");
             }
             _parameterTimer.Start();
             UpdateControlAvailability();
@@ -576,8 +577,8 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             else
             {
                 ImageHintText.Text = captureStartFailureMessage is null
-                    ? "相机已连接，点击“开始实时采集”显示实时画面。"
-                    : $"相机已连接，但实时采集启动失败：{captureStartFailureMessage}。请点击“开始实时采集”重试。";
+                    ? "相机已连接，点击“开始实时预览”显示实时画面。"
+                    : $"相机已连接，但实时预览启动失败：{captureStartFailureMessage}。请点击“开始实时预览”重试。";
                 ImageHintPanel.Visibility = Visibility.Visible;
             }
         }
@@ -619,8 +620,10 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             double.TryParse(ExposureTextBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double exposure) && double.IsFinite(exposure) &&
             double.TryParse(GainTextBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double gain) && double.IsFinite(gain);
         UpdateCaptureControls(connected, capturing);
-        StartIntervalButton.IsEnabled = capturing && !_continuousSavingRequested && !_continuousSavePending;
-        StopIntervalButton.IsEnabled = _continuousSavingRequested;
+        ContinuousSaveToggleButton.IsEnabled = _continuousSavingRequested ||
+            (connected && capturing && cameraActionsAvailable && !_continuousSavePending);
+        UpdateCameraToggleAction(ContinuousSaveToggleButton, ContinuousSaveActionIcon, ContinuousSaveActionLabel,
+            _continuousSavingRequested, "连续保存");
         SaveOneButton.IsEnabled = capturing && GetLatestCapturedImage() is not null && !_singleSavePending;
         FindDevicesButton.IsEnabled = cameraActionsAvailable;
         Color statusColor = _isConnecting || _isRefreshingDevices
@@ -642,23 +645,27 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
     private void UpdateCaptureControls(bool connected, bool capturing)
     {
         CaptureToggleButton.IsEnabled = connected && !_isReleasing && !_isConnecting && !_isRefreshingDevices && !_captureTransitionStarting.HasValue;
-        bool showStop = connected && capturing;
-        StartCaptureIcon.Visibility = showStop ? Visibility.Collapsed : Visibility.Visible;
-        StopCaptureIcon.Visibility = showStop ? Visibility.Visible : Visibility.Collapsed;
-        CaptureActionLabel.Text = showStop ? "结束实时采集" : "开始实时采集";
+        UpdateCameraToggleAction(CaptureToggleButton, CaptureActionIcon, CaptureActionLabel, connected && capturing, "实时预览");
         (CaptureStatusText.Text, CaptureStatusIndicator.Fill) = (connected, _captureTransitionStarting, capturing, _captureActionError) switch
         {
-            (false, _, _, _) => ("未采集", Brushes.Gray),
+            (false, _, _, _) => ("未预览", Brushes.Gray),
             (true, true, _, _) => ("启动中…", Brushes.DodgerBlue),
-            (true, false, _, _) => ("结束中…", Brushes.DodgerBlue),
-            (true, null, true, not null) => ("仍在采集", Brushes.IndianRed),
-            (true, null, false, not null) => ("采集失败", Brushes.IndianRed),
-            (true, null, true, null) => ("采集中", Brushes.ForestGreen),
-            _ => ("未采集", Brushes.Gray)
+            (true, false, _, _) => ("停止中…", Brushes.DodgerBlue),
+            (true, null, true, not null) => ("仍在预览", Brushes.IndianRed),
+            (true, null, false, not null) => ("预览失败", Brushes.IndianRed),
+            (true, null, true, null) => ("预览中", Brushes.ForestGreen),
+            _ => ("未预览", Brushes.Gray)
         };
         CaptureStatusBadge.ToolTip = connected && _captureActionError is not null
             ? $"{CaptureStatusText.Text}：{_captureActionError}"
             : CaptureStatusText.Text;
+    }
+
+    private void UpdateCameraToggleAction(Button button, PackIconForkAwesome icon, TextBlock label, bool active, string action)
+    {
+        button.Style = (Style)Resources[active ? "CameraToolbarStopButton" : "CameraToolbarStartButton"];
+        icon.Kind = active ? PackIconForkAwesomeKind.Stop : PackIconForkAwesomeKind.Play;
+        label.Text = active ? $"停止{action}" : $"开始{action}";
     }
 
     private async void CaptureToggle_Click(object sender, RoutedEventArgs e)
@@ -678,16 +685,15 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
                 await service.StartCaptureAsync();
                 if (_centerDebugRequested) _centerDebugTimer.Start();
                 ImageHintPanel.Visibility = Visibility.Collapsed;
-                SetStatus("实时采集已开始");
+                SetStatus("实时预览已开始");
             }
             else
             {
-                _continuousSavingRequested = false;
-                _saveTimer.Stop();
+                if (_continuousSavingRequested) StopContinuousSaving();
                 _centerDebugTimer.Stop();
                 ClearHoleCenterMarker();
                 await service.StopCaptureAsync();
-                SetStatus("实时采集已结束");
+                SetStatus("实时预览已停止");
             }
         }
         catch (Exception exception)
@@ -751,11 +757,19 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         catch (Exception exception) { SetStatus($"操作失败：{exception.Message}"); }
     }
 
-    private void StartInterval_Click(object sender, RoutedEventArgs e)
+    private void ContinuousSaveToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_continuousSavingRequested)
+            StopContinuousSaving();
+        else
+            StartContinuousSaving();
+    }
+
+    private void StartContinuousSaving()
     {
         if (_service?.IsCapturing != true)
         {
-            SetStatus("请先开始实时采集，再进行连续保存。");
+            SetStatus("请先开始实时预览，再进行连续保存。");
             return;
         }
         if (!double.TryParse(IntervalTextBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) || !double.IsFinite(seconds) || seconds <= 0 || seconds > TimeSpan.MaxValue.TotalSeconds)
@@ -787,12 +801,12 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
         _savePreferences?.Invoke(_preferences);
     }
 
-    private void StopInterval_Click(object sender, RoutedEventArgs e)
+    private void StopContinuousSaving()
     {
         _continuousSavingRequested = false;
         _saveTimer.Stop();
         UpdateControlAvailability();
-        SetSaveStatus("连续保存已结束");
+        SetSaveStatus("连续保存已停止");
     }
 
     private async void SaveOne_Click(object sender, RoutedEventArgs e) => await QueueSingleImageAsync();
@@ -1225,9 +1239,9 @@ public partial class VisionCameraPanel : System.Windows.Controls.UserControl
             catch (Exception exception) { SetStatus($"操作失败：{exception.Message}"); }
         }
         UpdateControlAvailability();
-        ImageHintText.Text = $"实时采集已停止：{e.Message}";
+        ImageHintText.Text = $"实时预览已停止：{e.Message}";
         ImageHintPanel.Visibility = Visibility.Visible;
-        SetStatus($"相机采集失败：{e.Message}");
+        SetStatus($"相机预览失败：{e.Message}");
     });
 
     private BitmapSource? GetLatestCapturedImage()

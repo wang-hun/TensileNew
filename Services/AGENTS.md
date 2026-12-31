@@ -41,9 +41,11 @@
 
   **公式2解法1（求物理直径）**使用 `rHole`、标定 `Dt/F/s` 和待求圆像素直径 `px`，由第一式得到 `Dx`。**公式2解法2（求圆面距桌面高度）**使用圆台底面像素直径 `p2` 和待求圆像素直径 `px`，由第二式得到 `zx`；同组第三式可由已知量反求光心至桌面高度 `H`。代码入口 `CalculateReference2()` 只实现解法1，分别求物理外径、内径并返回 `RingReference2Diameters`；不使用停机位移，也不求高度。公式2的 `zx`、`H` 两式需要底面像素直径 `p2`，当前类没有实现，不能将其描述为已计算结果。
 
-- **外推外径 K。** 按公式1得到原始物理外径 `Do` 和内径 `Di`，基础单侧壁厚 `t=(Do-Di)/2`。`CalculateCorrectedRingInnerDiameter()` 使用 `K=VisionRingInnerDiameterCorrectionThicknessMultiplier` 得出中间值 `Dcorr=Do-t*K`。`K` 默认 `0.5`，范围 0–2。`K` 越大，最终外径和内径越小，厚度保持不变。
+- **外推外径系数K。** 按公式1得到原始物理外径 `Do` 和内径 `Di`，基础单侧壁厚 `t=(Do-Di)/2`。`CalculateCorrectedRingInnerDiameter()` 使用 `K=VisionRingOuterDiameterCorrectionCoefficientK` 得出中间值 `Dcorr=Do-t*K`。`K` 默认 `0.5`，范围 0–2。`K` 越大，最终外径和内径越小，厚度保持不变。
 
-- **内推内径和最终输出。** `RingPhysicalCalibration.CalculateDefectWindowMeasurements()` 以原停机位移加 `t` 按公式1计算参考值2。原输出内径 `Di0=(Dcorr+参考值2内径+参考值2厚度)/2`，外径 `Do0=Di0+1.8*t`，原输出厚度 `T0=(Do0-Di0)/2`。最终外径沿用 `Do0`，最终厚度 `T=T0*S`，最终内径 `Di=Do0-2*T`，其中 `S=VisionRingInnerDiameterThicknessScale` 默认 `0.6`。`S` 越大，内径越小、厚度越大，外径保持不变。参考值2无法计算时沿用 `Dcorr` 内径回退；若第二步内推得到无效内径，仍显示有效外径，内径和厚度显示为不可用。主窗口只传入尺寸、停机位移、像素半径和系数，结果窗与试验报告使用同一组最终尺寸。
+- **内推内径和最终输出。** `RingPhysicalCalibration.CalculateDefectWindowMeasurements()` 以原停机位移加 `t` 按公式1计算参考值2。原输出内径 `Di0=(Dcorr+参考值2内径+参考值2厚度)/2`，外径 `Do0=Di0+1.8*t`，原输出厚度 `T0=(Do0-Di0)/2`。最终外径沿用 `Do0`，最终厚度 `T=T0*S`，最终内径 `Di=Do0-2*T`，其中 `S=VisionRingInnerDiameterCorrectionCoefficientS` 默认 `0.6`。`S` 越大，内径越小、厚度越大，外径保持不变。参考值2无法计算时沿用 `Dcorr` 内径回退；若第二步内推得到无效内径，仍显示有效外径，内径和厚度显示为不可用。主窗口只传入尺寸、停机位移、像素半径和系数，结果窗与试验报告使用同一组最终尺寸。
+
+- **测量校准反算。** `CalculateAdjustedMeasurementCoefficients()` 接收当前 K/S、显示内外径和实际内外径。它先用显示内外径差值与当前 S 反推出基础壁厚，再按外径差反算 K，最后按实际内外径差反算 S。结果必须满足 K 在 0–2、S 为非负有限数值，失败时弹窗禁止应用。显示值和实际值只来自弹窗输入，不读取缺陷框、试验状态或实时采集数据。
 
 ## 网络探测主流程（跨层）
 

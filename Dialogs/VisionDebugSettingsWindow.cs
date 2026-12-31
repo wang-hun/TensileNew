@@ -53,12 +53,12 @@ public sealed class VisionDebugSettingsWindow : Window
         _showCenter.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         _showOuterCenter.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
         _showCenterDelta.SetResourceReference(ForegroundProperty, "AppMetricNameForegroundBrush");
-        AddField(panel, $"外推外径 K（默认 {SettingModel.DefaultVisionRingInnerDiameterCorrectionThicknessMultiplier}）",
-            _outerDiameterCorrection, setting.VisionRingInnerDiameterCorrectionThicknessMultiplier.ToString());
+        AddField(panel, $"外推外径系数K（默认 {SettingModel.DefaultVisionRingOuterDiameterCorrectionCoefficientK}）",
+            _outerDiameterCorrection, setting.VisionRingOuterDiameterCorrectionCoefficientK.ToString());
         AddHint(panel, "K 越大，外径和内径越小。K 越小，外径和内径越大。厚度不受 K 影响。");
-        AddField(panel, $"内推内径系数（默认 {SettingModel.DefaultVisionRingInnerDiameterThicknessScale}）",
-            _innerDiameterThicknessScale, setting.VisionRingInnerDiameterThicknessScale.ToString());
-        AddHint(panel, "厚度 = 原输出厚度 × 系数，内径 = 外径 − 2 × 厚度。系数越大，内径越小、厚度越大，外径不变。系数为 1 时沿用原厚度。");
+        AddField(panel, $"内推内径系数S（默认 {SettingModel.DefaultVisionRingInnerDiameterCorrectionCoefficientS}）",
+            _innerDiameterThicknessScale, setting.VisionRingInnerDiameterCorrectionCoefficientS.ToString());
+        AddHint(panel, "厚度 = 原输出厚度 × S，内径 = 外径 − 2 × 厚度。S 越大，内径越小、厚度越大，外径不变。S 为 1 时沿用原厚度。");
         panel.Children.Add(_enabled);
         if (LegacyTwoStageSpeedSettingsVisible)
         {
@@ -112,13 +112,13 @@ public sealed class VisionDebugSettingsWindow : Window
         if (!double.TryParse(_outerDiameterCorrection.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out double outerDiameterCorrection) ||
             !double.IsFinite(outerDiameterCorrection) || outerDiameterCorrection is < 0d or > 2d)
         {
-            _error.Text = "外推外径 K 请输入 0 到 2 之间的数值。";
+            _error.Text = "外推外径系数K 请输入 0 到 2 之间的数值。";
             return;
         }
         if (!double.TryParse(_innerDiameterThicknessScale.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out double innerDiameterThicknessScale) ||
             !double.IsFinite(innerDiameterThicknessScale) || innerDiameterThicknessScale < 0d)
         {
-            _error.Text = "内推内径系数请输入大于或等于 0 的有限数值。";
+            _error.Text = "内推内径系数S 请输入大于或等于 0 的有限数值。";
             return;
         }
 
@@ -151,8 +151,8 @@ public sealed class VisionDebugSettingsWindow : Window
         _setting.VisionSoftwareImageFileName = fileName;
         _setting.VisionSoftwareCaptureIntervalMs = interval;
         _setting.VisionSoftwareReplyTimeoutMs = timeout;
-        _setting.VisionRingInnerDiameterCorrectionThicknessMultiplier = outerDiameterCorrection;
-        _setting.VisionRingInnerDiameterThicknessScale = innerDiameterThicknessScale;
+        _setting.VisionRingOuterDiameterCorrectionCoefficientK = outerDiameterCorrection;
+        _setting.VisionRingInnerDiameterCorrectionCoefficientS = innerDiameterThicknessScale;
         DialogResult = true;
     }
 }

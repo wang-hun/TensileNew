@@ -49,7 +49,7 @@
         </Trigger>
       </Style.Triggers>
     </Style>
-    <Style x:Key="CameraToolbarCaptureButton" TargetType="Button" BasedOn="{StaticResource CameraPrimaryButton}">
+    <Style x:Key="CameraToolbarStartButton" TargetType="Button" BasedOn="{StaticResource CameraPrimaryButton}">
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
           <Setter Property="Background" Value="#2459D6" />
@@ -70,6 +70,10 @@
           <Setter Property="BorderBrush" Value="#AEC4E4" />
         </Trigger>
       </Style.Triggers>
+    </Style>
+    <Style x:Key="CameraToolbarStopButton" TargetType="Button" BasedOn="{StaticResource ButtonDanger}">
+      <Setter Property="Height" Value="34" />
+      <Setter Property="FontSize" Value="13" />
     </Style>
     <Style x:Key="CameraToolbarQuietButton" TargetType="Button" BasedOn="{StaticResource CameraToolbarSecondaryButton}">
       <Setter Property="BorderThickness" Value="0" />
@@ -130,17 +134,16 @@
             <ColumnDefinition Width="*" MaxWidth="172" />
             <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
-          <Button x:Name="CaptureToggleButton" Style="{StaticResource CameraToolbarCaptureButton}" MinWidth="0" Padding="10,0" Margin="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" hc:BorderElement.CornerRadius="6" IsEnabled="False" AutomationProperties.Name="{Binding Text, ElementName=CaptureActionLabel}" AutomationProperties.HelpText="{Binding ToolTip, ElementName=CaptureStatusBadge}" Click="CaptureToggle_Click">
+          <Button x:Name="CaptureToggleButton" Style="{StaticResource CameraToolbarStartButton}" MinWidth="0" Padding="10,0" Margin="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" hc:BorderElement.CornerRadius="6" IsEnabled="False" AutomationProperties.Name="{Binding Text, ElementName=CaptureActionLabel}" AutomationProperties.HelpText="{Binding ToolTip, ElementName=CaptureStatusBadge}" Click="CaptureToggle_Click">
             <StackPanel Orientation="Horizontal">
-              <iconPacks:PackIconForkAwesome x:Name="StartCaptureIcon" Kind="Play" Width="16" Height="16" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-              <iconPacks:PackIconPhosphorIcons x:Name="StopCaptureIcon" Kind="PauseFill" Width="16" Height="16" Margin="0,0,5,0" VerticalAlignment="Center" Visibility="Collapsed" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-              <TextBlock x:Name="CaptureActionLabel" Text="开始实时采集" VerticalAlignment="Center" />
+              <iconPacks:PackIconForkAwesome x:Name="CaptureActionIcon" Kind="Play" Width="16" Height="16" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+              <TextBlock x:Name="CaptureActionLabel" Text="开始实时预览" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
-          <Border x:Name="CaptureStatusBadge" Grid.Column="1" Padding="7,0,0,0" Background="Transparent" ToolTip="未采集">
+          <Border x:Name="CaptureStatusBadge" Grid.Column="1" Padding="7,0,0,0" Background="Transparent" ToolTip="未预览">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <Ellipse x:Name="CaptureStatusIndicator" Width="8" Height="8" Fill="Gray" VerticalAlignment="Center" />
-              <TextBlock x:Name="CaptureStatusText" Text="未采集" MinWidth="50" Style="{StaticResource CameraToolbarStatusText}" />
+              <TextBlock x:Name="CaptureStatusText" Text="未预览" MinWidth="50" Style="{StaticResource CameraToolbarStatusText}" />
             </StackPanel>
           </Border>
         </Grid>
@@ -212,21 +215,26 @@
                   AutomationProperties.Name="打开图片保存文件夹" ToolTip="打开图片保存文件夹" Click="OpenSaveFolder_Click">
             <iconPacks:PackIconMaterial Kind="FolderOpen" Width="16" Height="16" />
           </Button>
-          <Button x:Name="SaveOneButton" Grid.Column="4" Content="保存当前帧" Height="28" Style="{StaticResource CameraToolbarSecondaryButton}" IsEnabled="False" Click="SaveOne_Click" />
+          <Button x:Name="SaveOneButton" Grid.Column="4" Content="抓拍单张" Height="28" Style="{StaticResource CameraToolbarSecondaryButton}" IsEnabled="False" Click="SaveOne_Click" />
         </Grid>
         <Grid x:Name="ContinuousSaveRow" Grid.Column="1" Margin="12,0,0,0">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" MinWidth="60" /><ColumnDefinition Width="*" MinWidth="60" />
+            <ColumnDefinition Width="124" />
           </Grid.ColumnDefinitions>
           <TextBlock Text="连续保存间隔" Style="{StaticResource CameraFieldLabel}" Margin="0,0,6,0" />
           <TextBox x:Name="IntervalTextBox" Grid.Column="1" Width="52" Style="{StaticResource CameraOperationNumber}"
                    AutomationProperties.Name="连续保存间隔（秒）" LostFocus="IntervalTextBox_LostFocus" />
           <TextBlock Grid.Column="2" Text="秒" Style="{StaticResource CameraFieldLabel}" Margin="4,0,8,0" />
-          <Button x:Name="StartIntervalButton" Grid.Column="3" Content="开始" Height="28" MinWidth="0" Padding="8,0" Margin="0,0,6,0" HorizontalAlignment="Stretch"
-                  AutomationProperties.Name="开始连续保存" ToolTip="开始连续保存" Style="{StaticResource CameraToolbarCaptureButton}" IsEnabled="False" Click="StartInterval_Click" />
-          <Button x:Name="StopIntervalButton" Grid.Column="4" Content="结束" Height="28" AutomationProperties.Name="结束连续保存"
-                  ToolTip="结束连续保存" Style="{StaticResource CameraToolbarSecondaryButton}" IsEnabled="False" Click="StopInterval_Click" />
+          <Button x:Name="ContinuousSaveToggleButton" Grid.Column="3" Height="28" MinWidth="0" Padding="8,0" Margin="0"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" hc:BorderElement.CornerRadius="6"
+                  AutomationProperties.Name="{Binding Text, ElementName=ContinuousSaveActionLabel}" Style="{StaticResource CameraToolbarStartButton}"
+                  IsEnabled="False" Click="ContinuousSaveToggle_Click">
+            <StackPanel Orientation="Horizontal">
+              <iconPacks:PackIconForkAwesome x:Name="ContinuousSaveActionIcon" Kind="Play" Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+              <TextBlock x:Name="ContinuousSaveActionLabel" Text="开始连续保存" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </Grid>
         <Grid Grid.Row="2" Grid.ColumnSpan="2">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>

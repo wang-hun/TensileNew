@@ -3059,14 +3059,14 @@ public partial class MainWindow : Window
                 RingPhysicalDimensions dimensions = calibration.Calculate(stopDisplacement.Value, radii.InnerRadius, radii.OuterRadius);
                 double correctedRingInnerDiameter = RingPhysicalCalibration.CalculateCorrectedRingInnerDiameter(
                     dimensions,
-                    _viewModel.Setting.VisionRingInnerDiameterCorrectionThicknessMultiplier);
+                    _viewModel.Setting.VisionRingOuterDiameterCorrectionCoefficientK);
                 RingDefectWindowMeasurements measurements = calibration.CalculateDefectWindowMeasurements(
                     stopDisplacement.Value,
                     dimensions,
                     correctedRingInnerDiameter,
                     radii.InnerRadius,
                     radii.OuterRadius,
-                    _viewModel.Setting.VisionRingInnerDiameterThicknessScale);
+                    _viewModel.Setting.VisionRingInnerDiameterCorrectionCoefficientS);
                 _visionDefectMeasurements = measurements;
                 window.SetRingMeasurements(
                     measurements.DisplayedInnerDiameterMillimeters,
@@ -3082,6 +3082,24 @@ public partial class MainWindow : Window
     }
 
     private void OpenVisionSettings_Click(object sender, RoutedEventArgs e) => ShowVisionDebugSettings();
+
+    private void OpenMeasurementCalibration_Click(object sender, RoutedEventArgs e)
+    {
+        MeasurementCalibrationWindow dialog = new() { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            try
+            {
+                RAM.SaveMeasurementCalibration(dialog.AdjustedCoefficients);
+                ShowSuccess("测量校准参数已应用并保存。");
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn(exception, "测量校准参数保存失败。");
+                ShowWarning($"测量校准参数保存失败：{exception.Message}");
+            }
+        }
+    }
 
     private async void ShowVisionDebugSettings()
     {
